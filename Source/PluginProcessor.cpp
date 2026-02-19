@@ -1,0 +1,382 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+StreamstrumentProcessor::StreamstrumentProcessor()
+    : AudioProcessor (BusesProperties()
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "Parameters", createParameterLayout())
+{
+    apvts.addParameterListener ("playbackMode", this);
+    apvts.addParameterListener ("streamPreset", this);
+    apvts.addParameterListener ("volume", this);
+    apvts.addParameterListener ("pitchShift", this);
+    apvts.addParameterListener ("pitchFine", this);
+    apvts.addParameterListener ("timeStretch", this);
+
+    streamManager.setListener (this);
+}
+
+StreamstrumentProcessor::~StreamstrumentProcessor()
+{
+    apvts.removeParameterListener ("playbackMode", this);
+    apvts.removeParameterListener ("streamPreset", this);
+    apvts.removeParameterListener ("volume", this);
+    apvts.removeParameterListener ("pitchShift", this);
+    apvts.removeParameterListener ("pitchFine", this);
+    apvts.removeParameterListener ("timeStretch", this);
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::createParameterLayout()
+{
+    std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
+
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID ("playbackMode", 1),
+        "Playback Mode",
+        juce::StringArray { "Play", "Stop", "MIDI Control" },
+        0));
+
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID ("streamPreset", 1),
+        "Stream Preset",
+        getPresetNames(),
+        0));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID ("volume", 1),
+        "Volume",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        0.8f));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID ("pitchShift", 1),
+        "Pitch Shift",
+        juce::NormalisableRange<float> (-72.0f, 72.0f, 1.0f),
+        0.0f));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID ("pitchFine", 1),
+        "Pitch Fine",
+        juce::NormalisableRange<float> (-1.0f, 1.0f, 0.1f),
+        0.0f));
+
+    {
+        auto speedRange = juce::NormalisableRange<float> (0.0625f, 2.0f, 0.001f);
+        speedRange.setSkewForCentre (1.0f);
+        params.push_back (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID ("timeStretch", 1),
+            "Time Stretch",
+            speedRange,
+            1.0f));
+    }
+
+    return { params.begin(), params.end() };
+}
+
+void StreamstrumentProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    streamManager.prepareToPlay (sampleRate, samplesPerBlock);
+    currentVolume = targetVolume.load();
+
+    stretcher = std::make_unique<RubberBand::RubberBandStretcher> (
+        (size_t) sampleRate,
+        2,
+        RubberBand::RubberBandStretcher::OptionProcessRealTime
+            | RubberBand::RubberBandStretcher::OptionEngineFiner
+            | RubberBand::RubberBandStretcher::OptionThreadingNever
+            | RubberBand::RubberBandStretcher::OptionFormantPreserved);
+
+    stretcher->setMaxProcessSize ((size_t) samplesPerBlock * 4);
+
+    stretchInBuffer.setSize (2, samplesPerBlock * 4);
+
+    connectToCurrentPreset();
+}
+
+void StreamstrumentProcessor::releaseResources()
+{
+    streamManager.releaseResources();
+    stretcher.reset();
+}
+
+bool StreamstrumentProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::mono()
+        && layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
+        return false;
+
+    return true;
+}
+
+void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+{
+    juce::ScopedNoDenormals noDenormals;
+    auto totalNumOutputChannels = getTotalNumOutputChannels();
+    auto numSamples = buffer.getNumSamples();
+
+    // Clear output
+    for (int ch = 0; ch < totalNumOutputChannels; ++ch)
+        buffer.clear (ch, 0, numSamples);
+
+    // Process MIDI for gate control
+    auto mode = playbackMode.load();
+
+    if (mode == 2) // MIDI Control
+    {
+        for (const auto metadata : midiMessages)
+        {
+            auto msg = metadata.getMessage();
+            if (msg.isNoteOn())
+                midiGateOpen.store (true);
+            else if (msg.isNoteOff())
+                midiGateOpen.store (false);
+        }
+    }
+
+    // Determine if we should output audio
+    bool shouldPlay = false;
+    switch (mode)
+    {
+        case 0: shouldPlay = true; break;                      // Play
+        case 1: shouldPlay = false; break;                     // Stop
+        case 2: shouldPlay = midiGateOpen.load(); break;       // MIDI Control
+    }
+
+    // Gate on stream readiness — keep volume at 0 until audio is actually flowing
+    bool streamReady = (streamManager.getState() == RadioStreamManager::State::Streaming);
+    if (! streamReady)
+        shouldPlay = false;
+
+    int samplesRead = 0;
+
+    if (stretcher == nullptr)
+    {
+        // Fallback before prepareToPlay has been called
+        samplesRead = streamManager.readAudio (buffer, 0, numSamples);
+    }
+    else
+    {
+        auto pitchSemitones = pitchShiftSemitones.load() + pitchFineCents.load();
+        auto speedRatio = timeStretchRatio.load();
+
+        stretcher->setPitchScale (std::pow (2.0, pitchSemitones / 12.0));
+        stretcher->setTimeRatio (1.0 / (double) speedRatio);
+
+        // Interleave feeding and retrieving: R3 engine's getSamplesRequired()
+        // returns 0 whenever ANY output is available, even if it's less than
+        // numSamples. We must retrieve partial output, then feed more input,
+        // repeating until we have a full block.
+        int retrieved = 0;
+
+        while (retrieved < numSamples)
+        {
+            auto avail = stretcher->available();
+
+            if (avail > 0)
+            {
+                // Retrieve whatever output is ready
+                auto toGet = juce::jmin ((int) avail, numSamples - retrieved);
+                float* outPtrs[2] = { buffer.getWritePointer (0, retrieved),
+                                       totalNumOutputChannels > 1
+                                           ? buffer.getWritePointer (1, retrieved)
+                                           : stretchInBuffer.getWritePointer (1) };
+                stretcher->retrieve (outPtrs, (size_t) toGet);
+                retrieved += toGet;
+            }
+            else
+            {
+                // No output ready — feed more input from the ring buffer
+                auto required = (int) stretcher->getSamplesRequired();
+                if (required == 0)
+                    required = numSamples;  // fallback: feed a block if stretcher reports 0
+
+                required = juce::jmin (required, stretchInBuffer.getNumSamples());
+                auto samplesGot = streamManager.readAudio (stretchInBuffer, 0, required);
+
+                if (samplesGot == 0)
+                    break;  // ring buffer empty — genuine underrun
+
+                const float* inPtrs[2] = { stretchInBuffer.getReadPointer (0),
+                                            stretchInBuffer.getReadPointer (1) };
+                stretcher->process (inPtrs, (size_t) samplesGot, false);
+            }
+        }
+
+        samplesRead = retrieved;
+    }
+
+    // Zero any remaining samples and fade at boundary to avoid clicks
+    if (samplesRead < numSamples)
+    {
+        for (int ch = 0; ch < totalNumOutputChannels; ++ch)
+            buffer.clear (ch, samplesRead, numSamples - samplesRead);
+
+        // Fade-out at the audio/silence boundary
+        if (samplesRead > 0)
+        {
+            constexpr int fadeLength = 32;
+            auto fadeStart = juce::jmax (0, samplesRead - fadeLength);
+            auto actualFadeLen = samplesRead - fadeStart;
+
+            for (int ch = 0; ch < totalNumOutputChannels; ++ch)
+            {
+                auto* channelData = buffer.getWritePointer (ch);
+
+                for (int i = 0; i < actualFadeLen; ++i)
+                {
+                    auto gain = 1.0f - static_cast<float> (i + 1) / static_cast<float> (actualFadeLen);
+                    channelData[fadeStart + i] *= gain;
+                }
+            }
+        }
+    }
+
+    // Fade-in leading samples after any partial block to avoid click when audio resumes
+    if (hadUnderrun && samplesRead > 0)
+    {
+        constexpr int fadeLength = 32;
+        auto actualFadeLen = juce::jmin (fadeLength, samplesRead);
+
+        for (int ch = 0; ch < totalNumOutputChannels; ++ch)
+        {
+            auto* channelData = buffer.getWritePointer (ch);
+
+            for (int i = 0; i < actualFadeLen; ++i)
+            {
+                auto gain = static_cast<float> (i + 1) / static_cast<float> (actualFadeLen);
+                channelData[i] *= gain;
+            }
+        }
+    }
+
+    hadUnderrun = (samplesRead < numSamples);
+
+    // Volume smoothing handles all play/stop/MIDI transitions:
+    // target of 0 when stopped fades out smoothly (~23ms at 44.1kHz),
+    // target of userVolume when playing fades in smoothly.
+    auto tv = shouldPlay ? targetVolume.load() : 0.0f;
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        currentVolume = currentVolume * volumeSmoothingCoeff + tv * (1.0f - volumeSmoothingCoeff);
+
+        for (int ch = 0; ch < totalNumOutputChannels; ++ch)
+            buffer.getWritePointer (ch)[i] *= currentVolume;
+    }
+}
+
+juce::AudioProcessorEditor* StreamstrumentProcessor::createEditor()
+{
+    return new StreamstrumentEditor (*this);
+}
+
+void StreamstrumentProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    std::unique_ptr<juce::XmlElement> xml (state.createXml());
+    copyXmlToBinary (*xml, destData);
+}
+
+void StreamstrumentProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    std::unique_ptr<juce::XmlElement> xml (getXmlFromBinary (data, sizeInBytes));
+    if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
+    {
+        apvts.replaceState (juce::ValueTree::fromXml (*xml));
+
+        // Re-read parameter values after state restore
+        if (auto* param = apvts.getRawParameterValue ("playbackMode"))
+            playbackMode.store (static_cast<int> (param->load()));
+        if (auto* param = apvts.getRawParameterValue ("volume"))
+            targetVolume.store (param->load());
+        if (auto* param = apvts.getRawParameterValue ("pitchShift"))
+            pitchShiftSemitones.store (param->load());
+        if (auto* param = apvts.getRawParameterValue ("pitchFine"))
+            pitchFineCents.store (param->load());
+        if (auto* param = apvts.getRawParameterValue ("timeStretch"))
+        {
+            timeStretchRatio.store (param->load());
+            streamManager.setSpeedRatio (static_cast<double> (param->load()));
+        }
+        if (auto* param = apvts.getRawParameterValue ("streamPreset"))
+        {
+            currentPresetIndex = static_cast<int> (param->load());
+            juce::MessageManager::callAsync ([this] { connectToCurrentPreset(); });
+        }
+    }
+}
+
+void StreamstrumentProcessor::parameterChanged (const juce::String& parameterID, float newValue)
+{
+    if (parameterID == "playbackMode")
+    {
+        auto newMode = static_cast<int> (newValue);
+        playbackMode.store (newMode);
+
+        if (newMode == 1) // Stop — disconnect the stream
+            juce::MessageManager::callAsync ([this] { streamManager.disconnect(); });
+        else // Play or MIDI Control — ensure stream is connected
+            juce::MessageManager::callAsync ([this] { connectToCurrentPreset(); });
+    }
+    else if (parameterID == "volume")
+    {
+        targetVolume.store (newValue);
+    }
+    else if (parameterID == "pitchShift")
+    {
+        pitchShiftSemitones.store (newValue);
+    }
+    else if (parameterID == "pitchFine")
+    {
+        pitchFineCents.store (newValue);
+    }
+    else if (parameterID == "timeStretch")
+    {
+        timeStretchRatio.store (newValue);
+        streamManager.setSpeedRatio (static_cast<double> (newValue));
+    }
+    else if (parameterID == "streamPreset")
+    {
+        auto newPreset = static_cast<int> (newValue);
+        if (newPreset != currentPresetIndex && newPreset >= 0 && newPreset < numStreamPresets)
+        {
+            currentPresetIndex = newPreset;
+            juce::MessageManager::callAsync ([this]
+            {
+                connectToCurrentPreset();
+            });
+        }
+    }
+}
+
+void StreamstrumentProcessor::onStateChanged (RadioStreamManager::State /*newState*/)
+{
+    // Could trigger a repaint or notification here if needed
+}
+
+void StreamstrumentProcessor::connectToCurrentPreset()
+{
+    if (playbackMode.load() == 1) // Stop mode — don't connect
+        return;
+
+    if (currentPresetIndex >= 0 && currentPresetIndex < numStreamPresets)
+    {
+        streamManager.setStreamUrl (streamPresets[currentPresetIndex].url);
+        streamManager.connect();
+    }
+}
+
+RadioStreamManager::State StreamstrumentProcessor::getStreamState() const
+{
+    return streamManager.getState();
+}
+
+int StreamstrumentProcessor::getBufferedSamples() const
+{
+    return streamManager.getBufferedSamples();
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new StreamstrumentProcessor();
+}

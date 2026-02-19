@@ -1,0 +1,84 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <rubberband/RubberBandStretcher.h>
+#include "RadioStream/RadioStreamManager.h"
+#include "StreamPresets.h"
+
+class StreamstrumentProcessor : public juce::AudioProcessor,
+                                 public juce::AudioProcessorValueTreeState::Listener,
+                                 private RadioStreamManager::Listener
+{
+public:
+    StreamstrumentProcessor();
+    ~StreamstrumentProcessor() override;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override;
+
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    // APVTS
+    juce::AudioProcessorValueTreeState apvts;
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+    // For UI queries
+    RadioStreamManager::State getStreamState() const;
+    int getBufferedSamples() const;
+
+private:
+    // APVTS::Listener
+    void parameterChanged (const juce::String& parameterID, float newValue) override;
+
+    // RadioStreamManager::Listener
+    void onStateChanged (RadioStreamManager::State newState) override;
+
+    void connectToCurrentPreset();
+
+    RadioStreamManager streamManager;
+
+    // Playback mode: 0=Play, 1=Stop, 2=MIDI Control
+    std::atomic<int> playbackMode { 0 };
+    std::atomic<float> targetVolume { 0.8f };
+
+    // MIDI gate state (for MIDI Control mode)
+    std::atomic<bool> midiGateOpen { false };
+
+    // Volume smoothing
+    float currentVolume = 0.8f;
+    static constexpr float volumeSmoothingCoeff = 0.995f;
+
+    // Rubber Band stretcher for pitch shifting / time stretching
+    std::unique_ptr<RubberBand::RubberBandStretcher> stretcher;
+    juce::AudioBuffer<float> stretchInBuffer;
+    std::atomic<float> pitchShiftSemitones { 0.0f };
+    std::atomic<float> pitchFineCents { 0.0f };
+    std::atomic<float> timeStretchRatio { 1.0f };
+
+    // Underrun recovery: fade-in after a partial/empty read
+    bool hadUnderrun = false;
+
+    int currentPresetIndex = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StreamstrumentProcessor)
+};

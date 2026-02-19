@@ -1,0 +1,352 @@
+#include "PluginEditor.h"
+
+//==============================================================================
+// TransportButtonLookAndFeel
+//==============================================================================
+void StreamstrumentEditor::TransportButtonLookAndFeel::drawButtonBackground (
+    juce::Graphics& g, juce::Button& button,
+    const juce::Colour&, bool isMouseOver, bool isButtonDown)
+{
+    auto bounds = button.getLocalBounds().toFloat().reduced (1.0f);
+    bool active = button.getToggleState();
+
+    if (active)
+        g.setColour (juce::Colour (0xff4ecca3));
+    else if (isButtonDown)
+        g.setColour (juce::Colour (0xff555570));
+    else if (isMouseOver)
+        g.setColour (juce::Colour (0xff3a3a50));
+    else
+        g.setColour (juce::Colour (0xff2a2a40));
+
+    g.fillRoundedRectangle (bounds, 6.0f);
+
+    g.setColour (active ? juce::Colour (0xff4ecca3).brighter (0.2f)
+                        : juce::Colour (0xff555570));
+    g.drawRoundedRectangle (bounds, 6.0f, 1.0f);
+}
+
+void StreamstrumentEditor::TransportButtonLookAndFeel::drawButtonText (
+    juce::Graphics& g, juce::TextButton& button,
+    bool /*isMouseOver*/, bool /*isButtonDown*/)
+{
+    bool active = button.getToggleState();
+    auto iconColour = active ? juce::Colour (0xff1a1a2e) : juce::Colour (0xffcccccc);
+    g.setColour (iconColour);
+
+    auto bounds = button.getLocalBounds().toFloat();
+    auto cx = bounds.getCentreX();
+    auto cy = bounds.getCentreY();
+    auto id = button.getComponentID();
+
+    if (id == "play")
+    {
+        juce::Path triangle;
+        float size = 9.0f;
+        triangle.addTriangle (cx - size * 0.5f, cy - size,
+                              cx - size * 0.5f, cy + size,
+                              cx + size,        cy);
+        g.fillPath (triangle);
+    }
+    else if (id == "stop")
+    {
+        float size = 8.0f;
+        g.fillRect (juce::Rectangle<float> (size * 2.0f, size * 2.0f)
+                        .withCentre ({ cx, cy }));
+    }
+    else if (id == "midi")
+    {
+        float outerR = 10.0f;
+        float dotR   = 2.0f;
+
+        // Outer ring
+        g.drawEllipse (cx - outerR, cy - outerR, outerR * 2.0f, outerR * 2.0f, 1.5f);
+
+        // 5 pins in horseshoe arrangement (180°, 225°, 270°/top, 315°, 0°)
+        float pinR = outerR * 0.55f;
+        for (int i = 0; i < 5; ++i)
+        {
+            float angle = juce::MathConstants<float>::pi + (i * juce::MathConstants<float>::halfPi / 2.0f);
+            float px = cx + std::cos (angle) * pinR;
+            float py = cy + std::sin (angle) * pinR;
+            g.fillEllipse (px - dotR, py - dotR, dotR * 2.0f, dotR * 2.0f);
+        }
+    }
+}
+
+//==============================================================================
+// StreamstrumentEditor
+//==============================================================================
+StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
+    : AudioProcessorEditor (&p), processorRef (p)
+{
+    // Stream selector
+    streamLabel.setText ("Stream:", juce::dontSendNotification);
+    streamLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (streamLabel);
+
+    auto presetNames = getPresetNames();
+    for (int i = 0; i < presetNames.size(); ++i)
+        streamSelector.addItem (presetNames[i], i + 1);  // ComboBox IDs are 1-based
+    addAndMakeVisible (streamSelector);
+
+    // Transport-style mode buttons
+    playButton.setComponentID ("play");
+    stopButton.setComponentID ("stop");
+    midiButton.setComponentID ("midi");
+
+    for (auto* btn : { &playButton, &stopButton, &midiButton })
+    {
+        btn->setClickingTogglesState (false);
+        btn->setLookAndFeel (&transportLF);
+        addAndMakeVisible (btn);
+    }
+
+    playButton.onClick = [this] { onModeButtonClicked (0); };
+    stopButton.onClick = [this] { onModeButtonClicked (1); };
+    midiButton.onClick = [this] { onModeButtonClicked (2); };
+
+    // Volume slider
+    volumeLabel.setText ("Volume:", juce::dontSendNotification);
+    volumeLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (volumeLabel);
+
+    volumeSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    volumeSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 50, 20);
+    volumeSlider.setRange (0.0, 1.0, 0.01);
+    addAndMakeVisible (volumeSlider);
+
+    // Pitch slider
+    pitchLabel.setText ("Pitch:", juce::dontSendNotification);
+    pitchLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (pitchLabel);
+
+    pitchSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    pitchSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 55, 20);
+    pitchSlider.setRange (-72.0, 72.0, 1.0);
+    pitchSlider.setTextValueSuffix ("st");
+    addAndMakeVisible (pitchSlider);
+
+    pitchResetButton.setButtonText ("R");
+    pitchResetButton.onClick = [this]
+    {
+        auto* param = processorRef.apvts.getParameter ("pitchShift");
+        param->setValueNotifyingHost (param->convertTo0to1 (0.0f));
+    };
+    addAndMakeVisible (pitchResetButton);
+
+    // Fine pitch slider
+    pitchFineLabel.setText ("Fine:", juce::dontSendNotification);
+    pitchFineLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (pitchFineLabel);
+
+    pitchFineSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    pitchFineSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 55, 20);
+    pitchFineSlider.setRange (-1.0, 1.0, 0.1);
+    pitchFineSlider.setTextValueSuffix ("st");
+    addAndMakeVisible (pitchFineSlider);
+
+    pitchFineResetButton.setButtonText ("R");
+    pitchFineResetButton.onClick = [this]
+    {
+        auto* param = processorRef.apvts.getParameter ("pitchFine");
+        param->setValueNotifyingHost (param->convertTo0to1 (0.0f));
+    };
+    addAndMakeVisible (pitchFineResetButton);
+
+    // Speed slider
+    speedLabel.setText ("Speed:", juce::dontSendNotification);
+    speedLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (speedLabel);
+
+    speedSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    speedSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 55, 20);
+    speedSlider.setRange (0.0625, 2.0, 0.001);
+    speedSlider.setTextValueSuffix ("x");
+    addAndMakeVisible (speedSlider);
+
+    speedResetButton.setButtonText ("R");
+    speedResetButton.onClick = [this]
+    {
+        auto* param = processorRef.apvts.getParameter ("timeStretch");
+        param->setValueNotifyingHost (param->convertTo0to1 (1.0f));
+    };
+    addAndMakeVisible (speedResetButton);
+
+    // Status label
+    statusLabel.setText ("Disconnected", juce::dontSendNotification);
+    statusLabel.setJustificationType (juce::Justification::centred);
+    statusLabel.setFont (juce::FontOptions (14.0f));
+    addAndMakeVisible (statusLabel);
+
+    // APVTS attachments (must be created AFTER adding items to ComboBoxes)
+    streamAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
+        processorRef.apvts, "streamPreset", streamSelector);
+    volumeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        processorRef.apvts, "volume", volumeSlider);
+    pitchAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        processorRef.apvts, "pitchShift", pitchSlider);
+    pitchFineAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        processorRef.apvts, "pitchFine", pitchFineSlider);
+    speedAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        processorRef.apvts, "timeStretch", speedSlider);
+
+    updateModeButtons();
+
+    setSize (400, 308);
+    startTimerHz (10);
+}
+
+StreamstrumentEditor::~StreamstrumentEditor()
+{
+    stopTimer();
+    for (auto* btn : { &playButton, &stopButton, &midiButton })
+        btn->setLookAndFeel (nullptr);
+}
+
+void StreamstrumentEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (juce::Colour (0xff1a1a2e));
+
+    g.setColour (juce::Colour (0xffe2e2e2));
+    g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
+    g.drawText ("Streamstrument", getLocalBounds().removeFromTop (40),
+                juce::Justification::centred, true);
+}
+
+void StreamstrumentEditor::resized()
+{
+    auto area = getLocalBounds().reduced (16);
+    area.removeFromTop (36);  // Title space
+
+    auto rowHeight = 28;
+    auto labelWidth = 70;
+    auto spacing = 8;
+
+    // Stream selector row
+    auto streamRow = area.removeFromTop (rowHeight);
+    streamLabel.setBounds (streamRow.removeFromLeft (labelWidth));
+    streamRow.removeFromLeft (spacing);
+    streamSelector.setBounds (streamRow);
+
+    area.removeFromTop (spacing);
+
+    // Transport buttons row
+    auto modeRow = area.removeFromTop (36);
+    auto buttonWidth = (modeRow.getWidth() - spacing * 2) / 3;
+    playButton.setBounds (modeRow.removeFromLeft (buttonWidth));
+    modeRow.removeFromLeft (spacing);
+    stopButton.setBounds (modeRow.removeFromLeft (buttonWidth));
+    modeRow.removeFromLeft (spacing);
+    midiButton.setBounds (modeRow);
+
+    area.removeFromTop (spacing);
+
+    // Volume row
+    auto volumeRow = area.removeFromTop (rowHeight);
+    volumeLabel.setBounds (volumeRow.removeFromLeft (labelWidth));
+    volumeRow.removeFromLeft (spacing);
+    volumeSlider.setBounds (volumeRow);
+
+    area.removeFromTop (spacing);
+
+    // Pitch row
+    auto pitchRow = area.removeFromTop (rowHeight);
+    pitchLabel.setBounds (pitchRow.removeFromLeft (labelWidth));
+    pitchRow.removeFromLeft (spacing);
+    pitchResetButton.setBounds (pitchRow.removeFromLeft (24));
+    pitchRow.removeFromLeft (4);
+    pitchSlider.setBounds (pitchRow);
+
+    area.removeFromTop (spacing);
+
+    // Fine pitch row
+    auto fineRow = area.removeFromTop (rowHeight);
+    pitchFineLabel.setBounds (fineRow.removeFromLeft (labelWidth));
+    fineRow.removeFromLeft (spacing);
+    pitchFineResetButton.setBounds (fineRow.removeFromLeft (24));
+    fineRow.removeFromLeft (4);
+    pitchFineSlider.setBounds (fineRow);
+
+    area.removeFromTop (spacing);
+
+    // Speed row
+    auto speedRow = area.removeFromTop (rowHeight);
+    speedLabel.setBounds (speedRow.removeFromLeft (labelWidth));
+    speedRow.removeFromLeft (spacing);
+    speedResetButton.setBounds (speedRow.removeFromLeft (24));
+    speedRow.removeFromLeft (4);
+    speedSlider.setBounds (speedRow);
+
+    area.removeFromTop (spacing);
+
+    // Status at the bottom
+    statusLabel.setBounds (area.removeFromTop (rowHeight));
+}
+
+void StreamstrumentEditor::timerCallback()
+{
+    auto state = processorRef.getStreamState();
+    auto bufferedSamples = processorRef.getBufferedSamples();
+
+    auto stateStr = getStateString (state);
+
+    if (state == RadioStreamManager::State::Streaming || state == RadioStreamManager::State::Buffering)
+    {
+        auto sampleRate = processorRef.getSampleRate();
+        auto bufferedSeconds = sampleRate > 0 ? static_cast<double> (bufferedSamples) / sampleRate : 0.0;
+        stateStr += juce::String::formatted (" (%.1fs buffered)", bufferedSeconds);
+    }
+
+    statusLabel.setText (stateStr, juce::dontSendNotification);
+
+    updateModeButtons();
+
+    // Color the status label based on state
+    switch (state)
+    {
+        case RadioStreamManager::State::Streaming:
+            statusLabel.setColour (juce::Label::textColourId, juce::Colour (0xff4ecca3));
+            break;
+        case RadioStreamManager::State::Buffering:
+        case RadioStreamManager::State::Connecting:
+            statusLabel.setColour (juce::Label::textColourId, juce::Colour (0xffe8c547));
+            break;
+        case RadioStreamManager::State::Error:
+            statusLabel.setColour (juce::Label::textColourId, juce::Colour (0xfffc5185));
+            break;
+        case RadioStreamManager::State::Disconnected:
+            statusLabel.setColour (juce::Label::textColourId, juce::Colour (0xff888888));
+            break;
+    }
+}
+
+juce::String StreamstrumentEditor::getStateString (RadioStreamManager::State state) const
+{
+    switch (state)
+    {
+        case RadioStreamManager::State::Disconnected: return "Disconnected";
+        case RadioStreamManager::State::Connecting:   return "Connecting...";
+        case RadioStreamManager::State::Buffering:    return "Buffering...";
+        case RadioStreamManager::State::Streaming:    return "Streaming";
+        case RadioStreamManager::State::Error:        return "Connection Error";
+    }
+    return "Unknown";
+}
+
+void StreamstrumentEditor::onModeButtonClicked (int mode)
+{
+    auto* param = processorRef.apvts.getParameter ("playbackMode");
+    param->setValueNotifyingHost (param->convertTo0to1 (static_cast<float> (mode)));
+    updateModeButtons();
+}
+
+void StreamstrumentEditor::updateModeButtons()
+{
+    auto* param = processorRef.apvts.getRawParameterValue ("playbackMode");
+    int currentMode = juce::roundToInt (param->load());
+
+    playButton.setToggleState (currentMode == 0, juce::dontSendNotification);
+    stopButton.setToggleState (currentMode == 1, juce::dontSendNotification);
+    midiButton.setToggleState (currentMode == 2, juce::dontSendNotification);
+}

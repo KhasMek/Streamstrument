@@ -1,0 +1,59 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "PluginProcessor.h"
+
+class StreamstrumentEditor : public juce::AudioProcessorEditor,
+                              private juce::Timer
+{
+public:
+    explicit StreamstrumentEditor (StreamstrumentProcessor&);
+    ~StreamstrumentEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void timerCallback() override;
+    juce::String getStateString (RadioStreamManager::State state) const;
+    void onModeButtonClicked (int mode);
+    void updateModeButtons();
+
+    StreamstrumentProcessor& processorRef;
+
+    // Custom LookAndFeel for transport-style icon buttons
+    class TransportButtonLookAndFeel : public juce::LookAndFeel_V4
+    {
+    public:
+        void drawButtonBackground (juce::Graphics&, juce::Button&,
+                                   const juce::Colour&, bool isMouseOver, bool isButtonDown) override;
+        void drawButtonText (juce::Graphics&, juce::TextButton&,
+                             bool isMouseOver, bool isButtonDown) override;
+    };
+
+    TransportButtonLookAndFeel transportLF;
+
+    // UI components
+    juce::ComboBox streamSelector;
+    juce::TextButton playButton, stopButton, midiButton;
+    juce::Slider volumeSlider;
+    juce::Slider pitchSlider;
+    juce::Slider pitchFineSlider;
+    juce::Slider speedSlider;
+    juce::TextButton pitchResetButton, pitchFineResetButton, speedResetButton;
+    juce::Label statusLabel;
+    juce::Label streamLabel;
+    juce::Label volumeLabel;
+    juce::Label pitchLabel;
+    juce::Label pitchFineLabel;
+    juce::Label speedLabel;
+
+    // APVTS attachments
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> streamAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> volumeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchFineAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> speedAttachment;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StreamstrumentEditor)
+};
