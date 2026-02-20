@@ -313,6 +313,14 @@ void StreamstrumentEditor::timerCallback()
 
     auto stateStr = getStateString (state);
 
+    if (state == RadioStreamManager::State::Connecting)
+    {
+        auto retry = processorRef.getRetryCount();
+        if (retry > 0)
+            stateStr = juce::String::formatted ("Reconnecting... (%d/%d)",
+                                                 retry, RadioStreamManager::maxRetries);
+    }
+
     if (state == RadioStreamManager::State::Streaming || state == RadioStreamManager::State::Buffering)
     {
         auto sampleRate = processorRef.getSampleRate();

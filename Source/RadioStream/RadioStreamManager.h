@@ -1,11 +1,13 @@
 #pragma once
 
+#include <juce_events/juce_events.h>
 #include "AudioRingBuffer.h"
 #include "Mp3Decoder.h"
 #include "SampleRateConverter.h"
 #include "NetworkTransport.h"
 
-class RadioStreamManager : private NetworkTransport::Listener
+class RadioStreamManager : private NetworkTransport::Listener,
+                            private juce::Timer
 {
 public:
     enum class State
@@ -29,6 +31,9 @@ public:
 
     void setListener (Listener* l) { listener = l; }
 
+    int getRetryCount() const { return retryCount; }
+    static constexpr int maxRetries = 5;
+
     void setStreamUrl (const juce::String& url);
     void setSpeedRatio (double ratio);
     void connect();
@@ -51,6 +56,9 @@ private:
 
     void setState (State newState);
     void processEncodedData (const uint8_t* data, int numBytes);
+    void startConnection();
+    void scheduleRetry();
+    void timerCallback() override;
 
     NetworkTransport transport;
     Mp3Decoder decoder;
@@ -65,6 +73,7 @@ private:
 
     std::atomic<State> state { State::Disconnected };
     Listener* listener = nullptr;
+    int retryCount = 0;
 
     // Accumulator for incoming encoded data
     std::vector<uint8_t> encodedBuffer;

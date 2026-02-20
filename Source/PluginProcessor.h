@@ -45,6 +45,7 @@ public:
     // For UI queries
     RadioStreamManager::State getStreamState() const;
     int getBufferedSamples() const;
+    int getRetryCount() const;
 
 private:
     // APVTS::Listener

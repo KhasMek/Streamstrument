@@ -440,6 +440,11 @@ int StreamstrumentProcessor::getBufferedSamples() const
     return streamManager.getBufferedSamples();
 }
 
+int StreamstrumentProcessor::getRetryCount() const
+{
+    return streamManager.getRetryCount();
+}
+
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new StreamstrumentProcessor();

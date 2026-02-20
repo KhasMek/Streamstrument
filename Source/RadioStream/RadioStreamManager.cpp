@@ -9,6 +9,7 @@ RadioStreamManager::RadioStreamManager()
 
 RadioStreamManager::~RadioStreamManager()
 {
+    stopTimer();
     disconnect();
 }
 
@@ -35,10 +36,25 @@ void RadioStreamManager::setSpeedRatio (double ratio)
 
 void RadioStreamManager::connect()
 {
+    stopTimer();
+    retryCount = 0;
+    startConnection();
+}
+
+void RadioStreamManager::disconnect()
+{
+    stopTimer();
+    retryCount = 0;
+    transport.disconnect();
+    setState (State::Disconnected);
+}
+
+void RadioStreamManager::startConnection()
+{
     if (streamUrl.isEmpty())
         return;
 
-    disconnect();
+    transport.disconnect();
     encodedBufferFill = 0;
     streamSampleRate = 0;
     streamChannels = 0;
@@ -50,10 +66,24 @@ void RadioStreamManager::connect()
     transport.connect (streamUrl);
 }
 
-void RadioStreamManager::disconnect()
+void RadioStreamManager::scheduleRetry()
 {
-    transport.disconnect();
-    setState (State::Disconnected);
+    if (retryCount < maxRetries)
+    {
+        setState (State::Connecting);
+        startTimer (1000 * (1 << retryCount));  // 1s, 2s, 4s, 8s, 16s
+    }
+    else
+    {
+        setState (State::Error);
+    }
+}
+
+void RadioStreamManager::timerCallback()
+{
+    stopTimer();
+    ++retryCount;
+    startConnection();
 }
 
 void RadioStreamManager::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -97,12 +127,13 @@ void RadioStreamManager::setState (State newState)
 
 void RadioStreamManager::onConnectionEstablished()
 {
+    retryCount = 0;
     setState (State::Buffering);
 }
 
 void RadioStreamManager::onConnectionLost (const juce::String& /*reason*/)
 {
-    setState (State::Error);
+    juce::MessageManager::callAsync ([this] { scheduleRetry(); });
 }
 
 void RadioStreamManager::onDataReceived (const uint8_t* data, int numBytes)
