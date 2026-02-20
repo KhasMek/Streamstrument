@@ -47,6 +47,7 @@ target_sources(Streamstrument
     PRIVATE
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
+        Source/LoopCaptureBuffer.cpp
         Source/RadioStream/AudioRingBuffer.cpp
         Source/RadioStream/Mp3Decoder.cpp
         Source/RadioStream/SampleRateConverter.cpp

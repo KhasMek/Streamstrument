@@ -4,6 +4,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include <rubberband/RubberBandStretcher.h>
 #include "RadioStream/RadioStreamManager.h"
+#include "LoopCaptureBuffer.h"
 #include "StreamPresets.h"
 
 class StreamstrumentProcessor : public juce::AudioProcessor,
@@ -47,6 +48,8 @@ public:
     RadioStreamManager::State getStreamState() const;
     int getBufferedSamples() const;
     int getRetryCount() const;
+    bool isLoopActive() const { return loopActive.load(); }
+    void requestLoopToggle();
 
 private:
     // APVTS::Listener
@@ -95,6 +98,14 @@ private:
 
     // Underrun recovery: fade-in after a partial/empty read
     bool hadUnderrun = false;
+
+    // Loop capture
+    LoopCaptureBuffer loopCapture;
+    std::atomic<bool> loopActive { false };
+    std::atomic<int> loopCaptureLength { 10 };
+    std::atomic<bool> loopKeepStream { true };
+    std::atomic<int> loopMidiCC { 1 };
+    std::atomic<int> pendingLoopAction { 0 };  // 0=none, 1=engage, 2=disengage
 
     int currentPresetIndex = 0;
 

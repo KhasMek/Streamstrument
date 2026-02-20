@@ -48,6 +48,10 @@ public:
     State getState() const { return state.load(); }
     int getBufferedSamples() const;
 
+    // Flush ring buffer and return to Buffering state. Called from audio thread
+    // when exiting loop mode to discard stale buffered data.
+    void flushAudioBuffer();
+
 private:
     // NetworkTransport::Listener
     void onDataReceived (const uint8_t* data, int numBytes) override;

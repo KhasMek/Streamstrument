@@ -17,6 +17,9 @@ StreamstrumentProcessor::StreamstrumentProcessor()
     apvts.addParameterListener ("lpCutoff", this);
     apvts.addParameterListener ("filterResonance", this);
     apvts.addParameterListener ("stereoWidth", this);
+    apvts.addParameterListener ("loopCaptureLength", this);
+    apvts.addParameterListener ("loopKeepStream", this);
+    apvts.addParameterListener ("loopMidiCC", this);
 
     streamManager.setListener (this);
 }
@@ -34,6 +37,9 @@ StreamstrumentProcessor::~StreamstrumentProcessor()
     apvts.removeParameterListener ("lpCutoff", this);
     apvts.removeParameterListener ("filterResonance", this);
     apvts.removeParameterListener ("stereoWidth", this);
+    apvts.removeParameterListener ("loopCaptureLength", this);
+    apvts.removeParameterListener ("loopKeepStream", this);
+    apvts.removeParameterListener ("loopMidiCC", this);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::createParameterLayout()
@@ -118,6 +124,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::cre
         juce::NormalisableRange<float> (0.0f, 2.0f, 0.01f),
         1.0f));
 
+    params.push_back (std::make_unique<juce::AudioParameterInt> (
+        juce::ParameterID ("loopCaptureLength", 1),
+        "Loop Capture Length",
+        1, 30, 10));
+
+    params.push_back (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID ("loopKeepStream", 1),
+        "Loop Keep Stream",
+        true));
+
+    params.push_back (std::make_unique<juce::AudioParameterInt> (
+        juce::ParameterID ("loopMidiCC", 1),
+        "Loop MIDI CC",
+        0, 127, 1));
+
     return { params.begin(), params.end() };
 }
 
@@ -144,6 +165,8 @@ void StreamstrumentProcessor::prepareToPlay (double sampleRate, int samplesPerBl
     lpFilter.prepare (spec);
     lpFilter.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
 
+    loopCapture.prepare (sampleRate, 2);
+
     connectToCurrentPreset();
 }
 
@@ -153,6 +176,8 @@ void StreamstrumentProcessor::releaseResources()
     stretcher.reset();
     hpFilter.reset();
     lpFilter.reset();
+    loopCapture.reset();
+    loopActive.store (false);
 }
 
 bool StreamstrumentProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -232,6 +257,55 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         }
     }
 
+    // Loop engage/disengage helpers (used by both UI button and MIDI CC)
+    auto engageLoopNow = [this]
+    {
+        if (! loopActive.load() && loopCapture.engageLoop (loopCaptureLength.load()))
+        {
+            loopActive.store (true);
+            hadUnderrun = true;
+
+            if (! loopKeepStream.load())
+                juce::MessageManager::callAsync ([this] { streamManager.disconnect(); });
+        }
+    };
+
+    auto disengageLoopNow = [this]
+    {
+        if (loopActive.load())
+        {
+            loopCapture.disengageLoop();
+            loopActive.store (false);
+            hadUnderrun = true;
+
+            if (! loopKeepStream.load())
+                juce::MessageManager::callAsync ([this] { connectToCurrentPreset(); });
+        }
+    };
+
+    // Process UI-triggered loop toggle
+    auto action = pendingLoopAction.exchange (0);
+    if (action == 1)
+        engageLoopNow();
+    else if (action == 2)
+        disengageLoopNow();
+
+    // Process MIDI CC for loop toggle (all modes, not just MIDI mode)
+    {
+        auto ccNum = loopMidiCC.load();
+        for (const auto metadata : midiMessages)
+        {
+            auto msg = metadata.getMessage();
+            if (msg.isController() && msg.getControllerNumber() == ccNum)
+            {
+                if (msg.getControllerValue() >= 64)
+                    engageLoopNow();
+                else
+                    disengageLoopNow();
+            }
+        }
+    }
+
     // Determine if we should output audio
     bool shouldPlay = false;
     switch (mode)
@@ -242,7 +316,8 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     }
 
     // Gate on stream readiness — keep volume at 0 until audio is actually flowing
-    bool streamReady = (streamManager.getState() == RadioStreamManager::State::Streaming);
+    bool streamReady = (streamManager.getState() == RadioStreamManager::State::Streaming)
+                       || loopActive.load();
     if (! streamReady)
         shouldPlay = false;
 
@@ -292,7 +367,18 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
                     required = numSamples;  // fallback: feed a block if stretcher reports 0
 
                 required = juce::jmin (required, stretchInBuffer.getNumSamples());
-                auto samplesGot = streamManager.readAudio (stretchInBuffer, 0, required);
+
+                int samplesGot = 0;
+                if (loopActive.load())
+                {
+                    samplesGot = loopCapture.readLoopAudio (stretchInBuffer, 0, required);
+                }
+                else
+                {
+                    samplesGot = streamManager.readAudio (stretchInBuffer, 0, required);
+                    if (samplesGot > 0)
+                        loopCapture.writeCaptureAudio (stretchInBuffer, 0, samplesGot);
+                }
 
                 if (samplesGot == 0)
                     break;  // ring buffer empty — genuine underrun
@@ -449,6 +535,12 @@ void StreamstrumentProcessor::setStateInformation (const void* data, int sizeInB
             filterResonance.store (param->load());
         if (auto* param = apvts.getRawParameterValue ("stereoWidth"))
             stereoWidth.store (param->load());
+        if (auto* param = apvts.getRawParameterValue ("loopCaptureLength"))
+            loopCaptureLength.store (static_cast<int> (param->load()));
+        if (auto* param = apvts.getRawParameterValue ("loopKeepStream"))
+            loopKeepStream.store (param->load() >= 0.5f);
+        if (auto* param = apvts.getRawParameterValue ("loopMidiCC"))
+            loopMidiCC.store (static_cast<int> (param->load()));
         if (auto* param = apvts.getRawParameterValue ("streamPreset"))
         {
             currentPresetIndex = static_cast<int> (param->load());
@@ -511,6 +603,18 @@ void StreamstrumentProcessor::parameterChanged (const juce::String& parameterID,
     {
         stereoWidth.store (newValue);
     }
+    else if (parameterID == "loopCaptureLength")
+    {
+        loopCaptureLength.store (static_cast<int> (newValue));
+    }
+    else if (parameterID == "loopKeepStream")
+    {
+        loopKeepStream.store (newValue >= 0.5f);
+    }
+    else if (parameterID == "loopMidiCC")
+    {
+        loopMidiCC.store (static_cast<int> (newValue));
+    }
     else if (parameterID == "streamPreset")
     {
         auto newPreset = static_cast<int> (newValue);
@@ -555,6 +659,11 @@ int StreamstrumentProcessor::getBufferedSamples() const
 int StreamstrumentProcessor::getRetryCount() const
 {
     return streamManager.getRetryCount();
+}
+
+void StreamstrumentProcessor::requestLoopToggle()
+{
+    pendingLoopAction.store (loopActive.load() ? 2 : 1);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

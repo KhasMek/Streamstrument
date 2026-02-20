@@ -116,6 +116,11 @@ int RadioStreamManager::getBufferedSamples() const
     return ringBuffer.getNumSamplesAvailable();
 }
 
+void RadioStreamManager::flushAudioBuffer()
+{
+    ringBuffer.reset();
+}
+
 void RadioStreamManager::setState (State newState)
 {
     state.store (newState);

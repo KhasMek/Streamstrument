@@ -11,7 +11,8 @@ void StreamstrumentEditor::TransportButtonLookAndFeel::drawButtonBackground (
     bool active = button.getToggleState();
 
     if (active)
-        g.setColour (juce::Colour (0xff4ecca3));
+        g.setColour (button.getComponentID() == "loop" ? juce::Colour (0xfffc5185)
+                                                        : juce::Colour (0xff4ecca3));
     else if (isButtonDown)
         g.setColour (juce::Colour (0xff555570));
     else if (isMouseOver)
@@ -21,7 +22,9 @@ void StreamstrumentEditor::TransportButtonLookAndFeel::drawButtonBackground (
 
     g.fillRoundedRectangle (bounds, 6.0f);
 
-    g.setColour (active ? juce::Colour (0xff4ecca3).brighter (0.2f)
+    auto activeColour = button.getComponentID() == "loop" ? juce::Colour (0xfffc5185)
+                                                          : juce::Colour (0xff4ecca3);
+    g.setColour (active ? activeColour.brighter (0.2f)
                         : juce::Colour (0xff555570));
     g.drawRoundedRectangle (bounds, 6.0f, 1.0f);
 }
@@ -53,6 +56,21 @@ void StreamstrumentEditor::TransportButtonLookAndFeel::drawButtonText (
         float size = 8.0f;
         g.fillRect (juce::Rectangle<float> (size * 2.0f, size * 2.0f)
                         .withCentre ({ cx, cy }));
+    }
+    else if (id == "loop")
+    {
+        // Filled circle — record button style
+        float r = 8.0f;
+        g.fillEllipse (cx - r, cy - r, r * 2.0f, r * 2.0f);
+    }
+    else if (id == "settings")
+    {
+        // Three vertical dots (kebab menu)
+        float dotR = 2.0f;
+        float spread = 5.0f;
+        g.fillEllipse (cx - dotR, cy - spread - dotR, dotR * 2.0f, dotR * 2.0f);
+        g.fillEllipse (cx - dotR, cy - dotR, dotR * 2.0f, dotR * 2.0f);
+        g.fillEllipse (cx - dotR, cy + spread - dotR, dotR * 2.0f, dotR * 2.0f);
     }
     else if (id == "midi")
     {
@@ -93,9 +111,11 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     // Transport-style mode buttons
     playButton.setComponentID ("play");
     stopButton.setComponentID ("stop");
+    loopButton.setComponentID ("loop");
+    loopSettingsButton.setComponentID ("settings");
     midiButton.setComponentID ("midi");
 
-    for (auto* btn : { &playButton, &stopButton, &midiButton })
+    for (auto* btn : { &playButton, &stopButton, &loopButton, &loopSettingsButton, &midiButton })
     {
         btn->setClickingTogglesState (false);
         btn->setLookAndFeel (&transportLF);
@@ -105,6 +125,8 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     playButton.onClick = [this] { onModeButtonClicked (0); };
     stopButton.onClick = [this] { onModeButtonClicked (1); };
     midiButton.onClick = [this] { onModeButtonClicked (2); };
+    loopButton.onClick = [this] { processorRef.requestLoopToggle(); };
+    loopSettingsButton.onClick = [this] { showLoopSettingsPopup(); };
 
     // Volume slider
     volumeLabel.setText ("Volume:", juce::dontSendNotification);
@@ -259,9 +281,16 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     rootNoteSlider.setRange (0.0, 127.0, 1.0);
     addAndMakeVisible (rootNoteSlider);
 
+    // Loop indicator label
+    loopIndicatorLabel.setText ("", juce::dontSendNotification);
+    loopIndicatorLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+    loopIndicatorLabel.setColour (juce::Label::textColourId, juce::Colour (0xffe8c547));
+    loopIndicatorLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (loopIndicatorLabel);
+
     // Status label
     statusLabel.setText ("Disconnected", juce::dontSendNotification);
-    statusLabel.setJustificationType (juce::Justification::centred);
+    statusLabel.setJustificationType (juce::Justification::centredLeft);
     statusLabel.setFont (juce::FontOptions (14.0f));
     addAndMakeVisible (statusLabel);
 
@@ -289,15 +318,13 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
 
     updateModeButtons();
     updateMidiControlsVisibility();
-
-    setSize (400, 488);
     startTimerHz (10);
 }
 
 StreamstrumentEditor::~StreamstrumentEditor()
 {
     stopTimer();
-    for (auto* btn : { &playButton, &stopButton, &midiButton })
+    for (auto* btn : { &playButton, &stopButton, &loopButton, &loopSettingsButton, &midiButton })
         btn->setLookAndFeel (nullptr);
 }
 
@@ -320,14 +347,18 @@ void StreamstrumentEditor::resized()
     auto labelWidth = 70;
     auto spacing = 8;
 
-    // Transport buttons row
+    // Transport buttons row: [Play] [Stop] [MIDI] [Loop][Gear]
     auto modeRow = area.removeFromTop (36);
-    auto buttonWidth = (modeRow.getWidth() - spacing * 2) / 3;
+    auto gearWidth = 28;
+    auto buttonWidth = (modeRow.getWidth() - spacing * 3 - gearWidth) / 4;
     playButton.setBounds (modeRow.removeFromLeft (buttonWidth));
     modeRow.removeFromLeft (spacing);
     stopButton.setBounds (modeRow.removeFromLeft (buttonWidth));
     modeRow.removeFromLeft (spacing);
-    midiButton.setBounds (modeRow);
+    midiButton.setBounds (modeRow.removeFromLeft (buttonWidth));
+    modeRow.removeFromLeft (spacing);
+    loopButton.setBounds (modeRow.removeFromLeft (buttonWidth));
+    loopSettingsButton.setBounds (modeRow);
 
     area.removeFromTop (spacing);
 
@@ -429,8 +460,10 @@ void StreamstrumentEditor::resized()
         area.removeFromTop (spacing);
     }
 
-    // Status at the bottom
-    statusLabel.setBounds (area.removeFromTop (rowHeight));
+    // Status row with loop indicator
+    auto statusRow = area.removeFromTop (rowHeight);
+    loopIndicatorLabel.setBounds (statusRow.removeFromRight (80));
+    statusLabel.setBounds (statusRow);
 }
 
 void StreamstrumentEditor::timerCallback()
@@ -456,6 +489,12 @@ void StreamstrumentEditor::timerCallback()
     }
 
     statusLabel.setText (stateStr, juce::dontSendNotification);
+
+    // Loop state
+    auto looping = processorRef.isLoopActive();
+    loopButton.setToggleState (looping, juce::dontSendNotification);
+    loopIndicatorLabel.setText (looping ? "LOOPING" : "",
+                                juce::dontSendNotification);
 
     updateModeButtons();
     updateMidiControlsVisibility();
@@ -517,6 +556,49 @@ void StreamstrumentEditor::updateMidiControlsVisibility()
     rootNoteLabel.setVisible (isMidi);
     rootNoteSlider.setVisible (isMidi);
 
-    // Resize window to fit
     setSize (400, isMidi ? 488 : 452);
+}
+
+void StreamstrumentEditor::showLoopSettingsPopup()
+{
+    juce::PopupMenu menu;
+
+    // Capture Length submenu
+    juce::PopupMenu lengthMenu;
+    auto currentLength = static_cast<int> (processorRef.apvts.getRawParameterValue ("loopCaptureLength")->load());
+    for (int len : { 1, 2, 3, 5, 10, 15, 20, 30 })
+        lengthMenu.addItem (len + 1000, juce::String (len) + "s", true, len == currentLength);
+    menu.addSubMenu ("Capture Length: " + juce::String (currentLength) + "s", lengthMenu);
+
+    // Keep Stream toggle
+    auto keepStream = processorRef.apvts.getRawParameterValue ("loopKeepStream")->load() >= 0.5f;
+    menu.addItem (2000, "Keep Stream Connected", true, keepStream);
+
+    // MIDI CC submenu
+    juce::PopupMenu ccMenu;
+    auto currentCC = static_cast<int> (processorRef.apvts.getRawParameterValue ("loopMidiCC")->load());
+    for (int cc = 0; cc <= 127; ++cc)
+        ccMenu.addItem (cc + 3000, "CC " + juce::String (cc), true, cc == currentCC);
+    menu.addSubMenu ("MIDI CC: " + juce::String (currentCC), ccMenu);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (loopSettingsButton),
+        [this] (int result)
+        {
+            if (result >= 1000 && result < 2000)
+            {
+                auto* param = processorRef.apvts.getParameter ("loopCaptureLength");
+                param->setValueNotifyingHost (param->convertTo0to1 (static_cast<float> (result - 1000)));
+            }
+            else if (result == 2000)
+            {
+                auto* param = processorRef.apvts.getParameter ("loopKeepStream");
+                auto current = param->getValue() >= 0.5f;
+                param->setValueNotifyingHost (current ? 0.0f : 1.0f);
+            }
+            else if (result >= 3000 && result < 4000)
+            {
+                auto* param = processorRef.apvts.getParameter ("loopMidiCC");
+                param->setValueNotifyingHost (param->convertTo0to1 (static_cast<float> (result - 3000)));
+            }
+        });
 }

@@ -19,6 +19,7 @@ private:
     void onModeButtonClicked (int mode);
     void updateModeButtons();
     void updateMidiControlsVisibility();
+    void showLoopSettingsPopup();
 
     StreamstrumentProcessor& processorRef;
 
@@ -60,6 +61,11 @@ private:
     juce::Label resoLabel;
     juce::Label widthLabel;
     juce::Label rootNoteLabel;
+
+    // Loop capture UI
+    juce::TextButton loopButton;
+    juce::TextButton loopSettingsButton;
+    juce::Label loopIndicatorLabel;
 
     // APVTS attachments
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> streamAttachment;
