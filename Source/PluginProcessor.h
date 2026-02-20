@@ -90,6 +90,8 @@ private:
     std::atomic<float> hpCutoff { 20.0f };
     std::atomic<float> lpCutoff { 20000.0f };
     std::atomic<float> filterResonance { 0.0f };
+    std::atomic<float> stereoWidth { 1.0f };
+    float currentWidth = 1.0f;
 
     // Underrun recovery: fade-in after a partial/empty read
     bool hadUnderrun = false;

@@ -231,6 +231,24 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     };
     addAndMakeVisible (resoResetButton);
 
+    // Width slider
+    widthLabel.setText ("Width:", juce::dontSendNotification);
+    widthLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (widthLabel);
+
+    widthSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    widthSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 55, 20);
+    widthSlider.setRange (0.0, 2.0, 0.01);
+    addAndMakeVisible (widthSlider);
+
+    widthResetButton.setButtonText ("R");
+    widthResetButton.onClick = [this]
+    {
+        auto* param = processorRef.apvts.getParameter ("stereoWidth");
+        param->setValueNotifyingHost (param->convertTo0to1 (1.0f));
+    };
+    addAndMakeVisible (widthResetButton);
+
     // Root note slider
     rootNoteLabel.setText ("Root:", juce::dontSendNotification);
     rootNoteLabel.setJustificationType (juce::Justification::centredRight);
@@ -266,11 +284,13 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
         processorRef.apvts, "lpCutoff", lpSlider);
     resoAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         processorRef.apvts, "filterResonance", resoSlider);
+    widthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        processorRef.apvts, "stereoWidth", widthSlider);
 
     updateModeButtons();
     updateMidiControlsVisibility();
 
-    setSize (400, 452);
+    setSize (400, 488);
     startTimerHz (10);
 }
 
@@ -387,6 +407,16 @@ void StreamstrumentEditor::resized()
 
     area.removeFromTop (spacing);
 
+    // Width row
+    auto widthRow = area.removeFromTop (rowHeight);
+    widthLabel.setBounds (widthRow.removeFromLeft (labelWidth));
+    widthRow.removeFromLeft (spacing);
+    widthResetButton.setBounds (widthRow.removeFromLeft (24));
+    widthRow.removeFromLeft (4);
+    widthSlider.setBounds (widthRow);
+
+    area.removeFromTop (spacing);
+
     // Root note row (MIDI mode only)
     if (rootNoteSlider.isVisible())
     {
@@ -488,5 +518,5 @@ void StreamstrumentEditor::updateMidiControlsVisibility()
     rootNoteSlider.setVisible (isMidi);
 
     // Resize window to fit
-    setSize (400, isMidi ? 452 : 416);
+    setSize (400, isMidi ? 488 : 452);
 }

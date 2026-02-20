@@ -16,6 +16,7 @@ StreamstrumentProcessor::StreamstrumentProcessor()
     apvts.addParameterListener ("hpCutoff", this);
     apvts.addParameterListener ("lpCutoff", this);
     apvts.addParameterListener ("filterResonance", this);
+    apvts.addParameterListener ("stereoWidth", this);
 
     streamManager.setListener (this);
 }
@@ -32,6 +33,7 @@ StreamstrumentProcessor::~StreamstrumentProcessor()
     apvts.removeParameterListener ("hpCutoff", this);
     apvts.removeParameterListener ("lpCutoff", this);
     apvts.removeParameterListener ("filterResonance", this);
+    apvts.removeParameterListener ("stereoWidth", this);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::createParameterLayout()
@@ -109,6 +111,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::cre
         "Filter Resonance",
         juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
         0.0f));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID ("stereoWidth", 1),
+        "Stereo Width",
+        juce::NormalisableRange<float> (0.0f, 2.0f, 0.01f),
+        1.0f));
 
     return { params.begin(), params.end() };
 }
@@ -366,6 +374,24 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             lpFilter.process (juce::dsp::ProcessContextReplacing<float> (block));
     }
 
+    // Stereo width (mid/side processing)
+    {
+        auto targetWidth = stereoWidth.load();
+        if (totalNumOutputChannels == 2 && (targetWidth != 1.0f || currentWidth != 1.0f))
+        {
+            auto* left  = buffer.getWritePointer (0);
+            auto* right = buffer.getWritePointer (1);
+            for (int i = 0; i < numSamples; ++i)
+            {
+                currentWidth = currentWidth * volumeSmoothingCoeff + targetWidth * (1.0f - volumeSmoothingCoeff);
+                auto mid  = (left[i] + right[i]) * 0.5f;
+                auto side = (left[i] - right[i]) * 0.5f;
+                left[i]  = mid + currentWidth * side;
+                right[i] = mid - currentWidth * side;
+            }
+        }
+    }
+
     // Volume smoothing handles all play/stop/MIDI transitions:
     // target of 0 when stopped fades out smoothly (~23ms at 44.1kHz),
     // target of userVolume when playing fades in smoothly.
@@ -421,6 +447,8 @@ void StreamstrumentProcessor::setStateInformation (const void* data, int sizeInB
             lpCutoff.store (param->load());
         if (auto* param = apvts.getRawParameterValue ("filterResonance"))
             filterResonance.store (param->load());
+        if (auto* param = apvts.getRawParameterValue ("stereoWidth"))
+            stereoWidth.store (param->load());
         if (auto* param = apvts.getRawParameterValue ("streamPreset"))
         {
             currentPresetIndex = static_cast<int> (param->load());
@@ -478,6 +506,10 @@ void StreamstrumentProcessor::parameterChanged (const juce::String& parameterID,
     else if (parameterID == "filterResonance")
     {
         filterResonance.store (newValue);
+    }
+    else if (parameterID == "stereoWidth")
+    {
+        stereoWidth.store (newValue);
     }
     else if (parameterID == "streamPreset")
     {

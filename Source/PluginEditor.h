@@ -45,8 +45,10 @@ private:
     juce::Slider hpSlider;
     juce::Slider lpSlider;
     juce::Slider resoSlider;
+    juce::Slider widthSlider;
     juce::TextButton pitchResetButton, pitchFineResetButton, speedResetButton;
     juce::TextButton hpResetButton, lpResetButton, resoResetButton;
+    juce::TextButton widthResetButton;
     juce::Label statusLabel;
     juce::Label streamLabel;
     juce::Label volumeLabel;
@@ -56,6 +58,7 @@ private:
     juce::Label hpLabel;
     juce::Label lpLabel;
     juce::Label resoLabel;
+    juce::Label widthLabel;
     juce::Label rootNoteLabel;
 
     // APVTS attachments
@@ -68,6 +71,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> hpAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lpAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> resoAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> widthAttachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StreamstrumentEditor)
 };
