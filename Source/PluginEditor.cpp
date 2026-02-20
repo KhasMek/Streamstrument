@@ -173,6 +173,64 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     };
     addAndMakeVisible (speedResetButton);
 
+    // HP cutoff slider
+    hpLabel.setText ("HP:", juce::dontSendNotification);
+    hpLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (hpLabel);
+
+    hpSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    hpSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 65, 20);
+    hpSlider.setRange (20.0, 20000.0, 0.1);
+    hpSlider.setTextValueSuffix (" Hz");
+    hpSlider.setSkewFactorFromMidPoint (1000.0);
+    addAndMakeVisible (hpSlider);
+
+    hpResetButton.setButtonText ("R");
+    hpResetButton.onClick = [this]
+    {
+        auto* param = processorRef.apvts.getParameter ("hpCutoff");
+        param->setValueNotifyingHost (param->convertTo0to1 (20.0f));
+    };
+    addAndMakeVisible (hpResetButton);
+
+    // LP cutoff slider
+    lpLabel.setText ("LP:", juce::dontSendNotification);
+    lpLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (lpLabel);
+
+    lpSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    lpSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 65, 20);
+    lpSlider.setRange (20.0, 20000.0, 0.1);
+    lpSlider.setTextValueSuffix (" Hz");
+    lpSlider.setSkewFactorFromMidPoint (1000.0);
+    addAndMakeVisible (lpSlider);
+
+    lpResetButton.setButtonText ("R");
+    lpResetButton.onClick = [this]
+    {
+        auto* param = processorRef.apvts.getParameter ("lpCutoff");
+        param->setValueNotifyingHost (param->convertTo0to1 (20000.0f));
+    };
+    addAndMakeVisible (lpResetButton);
+
+    // Resonance slider
+    resoLabel.setText ("Reso:", juce::dontSendNotification);
+    resoLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (resoLabel);
+
+    resoSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    resoSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 55, 20);
+    resoSlider.setRange (0.0, 1.0, 0.01);
+    addAndMakeVisible (resoSlider);
+
+    resoResetButton.setButtonText ("R");
+    resoResetButton.onClick = [this]
+    {
+        auto* param = processorRef.apvts.getParameter ("filterResonance");
+        param->setValueNotifyingHost (param->convertTo0to1 (0.0f));
+    };
+    addAndMakeVisible (resoResetButton);
+
     // Root note slider
     rootNoteLabel.setText ("Root:", juce::dontSendNotification);
     rootNoteLabel.setJustificationType (juce::Justification::centredRight);
@@ -202,11 +260,17 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
         processorRef.apvts, "timeStretch", speedSlider);
     rootNoteAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         processorRef.apvts, "midiRootNote", rootNoteSlider);
+    hpAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        processorRef.apvts, "hpCutoff", hpSlider);
+    lpAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        processorRef.apvts, "lpCutoff", lpSlider);
+    resoAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        processorRef.apvts, "filterResonance", resoSlider);
 
     updateModeButtons();
     updateMidiControlsVisibility();
 
-    setSize (400, 344);
+    setSize (400, 452);
     startTimerHz (10);
 }
 
@@ -290,6 +354,36 @@ void StreamstrumentEditor::resized()
     speedResetButton.setBounds (speedRow.removeFromLeft (24));
     speedRow.removeFromLeft (4);
     speedSlider.setBounds (speedRow);
+
+    area.removeFromTop (spacing);
+
+    // HP cutoff row
+    auto hpRow = area.removeFromTop (rowHeight);
+    hpLabel.setBounds (hpRow.removeFromLeft (labelWidth));
+    hpRow.removeFromLeft (spacing);
+    hpResetButton.setBounds (hpRow.removeFromLeft (24));
+    hpRow.removeFromLeft (4);
+    hpSlider.setBounds (hpRow);
+
+    area.removeFromTop (spacing);
+
+    // LP cutoff row
+    auto lpRow = area.removeFromTop (rowHeight);
+    lpLabel.setBounds (lpRow.removeFromLeft (labelWidth));
+    lpRow.removeFromLeft (spacing);
+    lpResetButton.setBounds (lpRow.removeFromLeft (24));
+    lpRow.removeFromLeft (4);
+    lpSlider.setBounds (lpRow);
+
+    area.removeFromTop (spacing);
+
+    // Resonance row
+    auto resoRow = area.removeFromTop (rowHeight);
+    resoLabel.setBounds (resoRow.removeFromLeft (labelWidth));
+    resoRow.removeFromLeft (spacing);
+    resoResetButton.setBounds (resoRow.removeFromLeft (24));
+    resoRow.removeFromLeft (4);
+    resoSlider.setBounds (resoRow);
 
     area.removeFromTop (spacing);
 
@@ -391,5 +485,5 @@ void StreamstrumentEditor::updateMidiControlsVisibility()
     rootNoteSlider.setVisible (isMidi);
 
     // Resize window to fit
-    setSize (400, isMidi ? 344 : 308);
+    setSize (400, isMidi ? 452 : 416);
 }

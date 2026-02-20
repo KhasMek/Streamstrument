@@ -13,6 +13,9 @@ StreamstrumentProcessor::StreamstrumentProcessor()
     apvts.addParameterListener ("pitchFine", this);
     apvts.addParameterListener ("timeStretch", this);
     apvts.addParameterListener ("midiRootNote", this);
+    apvts.addParameterListener ("hpCutoff", this);
+    apvts.addParameterListener ("lpCutoff", this);
+    apvts.addParameterListener ("filterResonance", this);
 
     streamManager.setListener (this);
 }
@@ -26,6 +29,9 @@ StreamstrumentProcessor::~StreamstrumentProcessor()
     apvts.removeParameterListener ("pitchFine", this);
     apvts.removeParameterListener ("timeStretch", this);
     apvts.removeParameterListener ("midiRootNote", this);
+    apvts.removeParameterListener ("hpCutoff", this);
+    apvts.removeParameterListener ("lpCutoff", this);
+    apvts.removeParameterListener ("filterResonance", this);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::createParameterLayout()
@@ -78,6 +84,32 @@ juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::cre
         juce::NormalisableRange<float> (0.0f, 127.0f, 1.0f),
         60.0f));
 
+    {
+        auto hpRange = juce::NormalisableRange<float> (20.0f, 20000.0f, 0.1f);
+        hpRange.setSkewForCentre (1000.0f);
+        params.push_back (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID ("hpCutoff", 1),
+            "HP Cutoff",
+            hpRange,
+            20.0f));
+    }
+
+    {
+        auto lpRange = juce::NormalisableRange<float> (20.0f, 20000.0f, 0.1f);
+        lpRange.setSkewForCentre (1000.0f);
+        params.push_back (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID ("lpCutoff", 1),
+            "LP Cutoff",
+            lpRange,
+            20000.0f));
+    }
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID ("filterResonance", 1),
+        "Filter Resonance",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        0.0f));
+
     return { params.begin(), params.end() };
 }
 
@@ -98,6 +130,12 @@ void StreamstrumentProcessor::prepareToPlay (double sampleRate, int samplesPerBl
 
     stretchInBuffer.setSize (2, samplesPerBlock * 4);
 
+    juce::dsp::ProcessSpec spec { sampleRate, (juce::uint32) samplesPerBlock, 2 };
+    hpFilter.prepare (spec);
+    hpFilter.setType (juce::dsp::StateVariableTPTFilterType::highpass);
+    lpFilter.prepare (spec);
+    lpFilter.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+
     connectToCurrentPreset();
 }
 
@@ -105,6 +143,8 @@ void StreamstrumentProcessor::releaseResources()
 {
     streamManager.releaseResources();
     stretcher.reset();
+    hpFilter.reset();
+    lpFilter.reset();
 }
 
 bool StreamstrumentProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -304,6 +344,28 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
     hadUnderrun = (samplesRead < numSamples);
 
+    // HP/LP filter processing
+    {
+        auto hp = hpCutoff.load();
+        auto lp = lpCutoff.load();
+        auto reso = filterResonance.load();
+        constexpr auto butterworth = 1.0f / 1.4142135f; // 1/sqrt(2)
+        auto q = butterworth + reso * (5.0f - butterworth);
+
+        hpFilter.setCutoffFrequency (hp);
+        hpFilter.setResonance (q);
+        lpFilter.setCutoffFrequency (lp);
+        lpFilter.setResonance (q);
+
+        juce::dsp::AudioBlock<float> block (buffer);
+
+        if (hp > 20.0f)
+            hpFilter.process (juce::dsp::ProcessContextReplacing<float> (block));
+
+        if (lp < 20000.0f)
+            lpFilter.process (juce::dsp::ProcessContextReplacing<float> (block));
+    }
+
     // Volume smoothing handles all play/stop/MIDI transitions:
     // target of 0 when stopped fades out smoothly (~23ms at 44.1kHz),
     // target of userVolume when playing fades in smoothly.
@@ -353,6 +415,12 @@ void StreamstrumentProcessor::setStateInformation (const void* data, int sizeInB
         }
         if (auto* param = apvts.getRawParameterValue ("midiRootNote"))
             midiRootNote.store (static_cast<int> (param->load()));
+        if (auto* param = apvts.getRawParameterValue ("hpCutoff"))
+            hpCutoff.store (param->load());
+        if (auto* param = apvts.getRawParameterValue ("lpCutoff"))
+            lpCutoff.store (param->load());
+        if (auto* param = apvts.getRawParameterValue ("filterResonance"))
+            filterResonance.store (param->load());
         if (auto* param = apvts.getRawParameterValue ("streamPreset"))
         {
             currentPresetIndex = static_cast<int> (param->load());
@@ -398,6 +466,18 @@ void StreamstrumentProcessor::parameterChanged (const juce::String& parameterID,
     else if (parameterID == "midiRootNote")
     {
         midiRootNote.store (static_cast<int> (newValue));
+    }
+    else if (parameterID == "hpCutoff")
+    {
+        hpCutoff.store (newValue);
+    }
+    else if (parameterID == "lpCutoff")
+    {
+        lpCutoff.store (newValue);
+    }
+    else if (parameterID == "filterResonance")
+    {
+        filterResonance.store (newValue);
     }
     else if (parameterID == "streamPreset")
     {

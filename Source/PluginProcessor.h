@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
 #include <rubberband/RubberBandStretcher.h>
 #include "RadioStream/RadioStreamManager.h"
 #include "StreamPresets.h"
@@ -82,6 +83,13 @@ private:
     std::atomic<float> pitchShiftSemitones { 0.0f };
     std::atomic<float> pitchFineCents { 0.0f };
     std::atomic<float> timeStretchRatio { 1.0f };
+
+    // HP/LP filters
+    juce::dsp::StateVariableTPTFilter<float> hpFilter;
+    juce::dsp::StateVariableTPTFilter<float> lpFilter;
+    std::atomic<float> hpCutoff { 20.0f };
+    std::atomic<float> lpCutoff { 20000.0f };
+    std::atomic<float> filterResonance { 0.0f };
 
     // Underrun recovery: fade-in after a partial/empty read
     bool hadUnderrun = false;
