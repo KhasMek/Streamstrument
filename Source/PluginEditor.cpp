@@ -300,14 +300,6 @@ void StreamstrumentEditor::resized()
     auto labelWidth = 70;
     auto spacing = 8;
 
-    // Stream selector row
-    auto streamRow = area.removeFromTop (rowHeight);
-    streamLabel.setBounds (streamRow.removeFromLeft (labelWidth));
-    streamRow.removeFromLeft (spacing);
-    streamSelector.setBounds (streamRow);
-
-    area.removeFromTop (spacing);
-
     // Transport buttons row
     auto modeRow = area.removeFromTop (36);
     auto buttonWidth = (modeRow.getWidth() - spacing * 2) / 3;
@@ -316,6 +308,14 @@ void StreamstrumentEditor::resized()
     stopButton.setBounds (modeRow.removeFromLeft (buttonWidth));
     modeRow.removeFromLeft (spacing);
     midiButton.setBounds (modeRow);
+
+    area.removeFromTop (spacing);
+
+    // Stream selector row
+    auto streamRow = area.removeFromTop (rowHeight);
+    streamLabel.setBounds (streamRow.removeFromLeft (labelWidth));
+    streamRow.removeFromLeft (spacing);
+    streamSelector.setBounds (streamRow);
 
     area.removeFromTop (spacing);
 
@@ -387,14 +387,17 @@ void StreamstrumentEditor::resized()
 
     area.removeFromTop (spacing);
 
-    // Root note row
-    auto rootRow = area.removeFromTop (rowHeight);
-    rootNoteLabel.setBounds (rootRow.removeFromLeft (labelWidth));
-    rootRow.removeFromLeft (spacing);
-    rootRow.removeFromLeft (28); // align with sliders above (R button + gap space)
-    rootNoteSlider.setBounds (rootRow);
+    // Root note row (MIDI mode only)
+    if (rootNoteSlider.isVisible())
+    {
+        auto rootRow = area.removeFromTop (rowHeight);
+        rootNoteLabel.setBounds (rootRow.removeFromLeft (labelWidth));
+        rootRow.removeFromLeft (spacing);
+        rootRow.removeFromLeft (28); // align with sliders above (R button + gap space)
+        rootNoteSlider.setBounds (rootRow);
 
-    area.removeFromTop (spacing);
+        area.removeFromTop (spacing);
+    }
 
     // Status at the bottom
     statusLabel.setBounds (area.removeFromTop (rowHeight));
