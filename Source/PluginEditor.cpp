@@ -173,6 +173,16 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     };
     addAndMakeVisible (speedResetButton);
 
+    // Root note slider
+    rootNoteLabel.setText ("Root:", juce::dontSendNotification);
+    rootNoteLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (rootNoteLabel);
+
+    rootNoteSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    rootNoteSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 40, 20);
+    rootNoteSlider.setRange (0.0, 127.0, 1.0);
+    addAndMakeVisible (rootNoteSlider);
+
     // Status label
     statusLabel.setText ("Disconnected", juce::dontSendNotification);
     statusLabel.setJustificationType (juce::Justification::centred);
@@ -190,10 +200,13 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
         processorRef.apvts, "pitchFine", pitchFineSlider);
     speedAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         processorRef.apvts, "timeStretch", speedSlider);
+    rootNoteAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        processorRef.apvts, "midiRootNote", rootNoteSlider);
 
     updateModeButtons();
+    updateMidiControlsVisibility();
 
-    setSize (400, 308);
+    setSize (400, 344);
     startTimerHz (10);
 }
 
@@ -280,6 +293,15 @@ void StreamstrumentEditor::resized()
 
     area.removeFromTop (spacing);
 
+    // Root note row
+    auto rootRow = area.removeFromTop (rowHeight);
+    rootNoteLabel.setBounds (rootRow.removeFromLeft (labelWidth));
+    rootRow.removeFromLeft (spacing);
+    rootRow.removeFromLeft (28); // align with sliders above (R button + gap space)
+    rootNoteSlider.setBounds (rootRow);
+
+    area.removeFromTop (spacing);
+
     // Status at the bottom
     statusLabel.setBounds (area.removeFromTop (rowHeight));
 }
@@ -301,6 +323,7 @@ void StreamstrumentEditor::timerCallback()
     statusLabel.setText (stateStr, juce::dontSendNotification);
 
     updateModeButtons();
+    updateMidiControlsVisibility();
 
     // Color the status label based on state
     switch (state)
@@ -349,4 +372,16 @@ void StreamstrumentEditor::updateModeButtons()
     playButton.setToggleState (currentMode == 0, juce::dontSendNotification);
     stopButton.setToggleState (currentMode == 1, juce::dontSendNotification);
     midiButton.setToggleState (currentMode == 2, juce::dontSendNotification);
+}
+
+void StreamstrumentEditor::updateMidiControlsVisibility()
+{
+    auto* param = processorRef.apvts.getRawParameterValue ("playbackMode");
+    bool isMidi = juce::roundToInt (param->load()) == 2;
+
+    rootNoteLabel.setVisible (isMidi);
+    rootNoteSlider.setVisible (isMidi);
+
+    // Resize window to fit
+    setSize (400, isMidi ? 344 : 308);
 }

@@ -57,12 +57,19 @@ private:
 
     RadioStreamManager streamManager;
 
-    // Playback mode: 0=Play, 1=Stop, 2=MIDI Control
+    // Playback mode: 0=Play, 1=Stop, 2=MIDI
     std::atomic<int> playbackMode { 0 };
     std::atomic<float> targetVolume { 0.8f };
 
-    // MIDI gate state (for MIDI Control mode)
+    // MIDI state (mode 2)
     std::atomic<bool> midiGateOpen { false };
+    std::atomic<float> midiPitchOffset { 0.0f };
+    std::atomic<int> midiRootNote { 60 };
+
+    // Monophonic note stack (last-note priority, audio-thread safe)
+    static constexpr int maxHeldNotes = 16;
+    int heldNotes[maxHeldNotes] {};
+    int numHeldNotes = 0;
 
     // Volume smoothing
     float currentVolume = 0.8f;

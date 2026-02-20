@@ -12,6 +12,7 @@ StreamstrumentProcessor::StreamstrumentProcessor()
     apvts.addParameterListener ("pitchShift", this);
     apvts.addParameterListener ("pitchFine", this);
     apvts.addParameterListener ("timeStretch", this);
+    apvts.addParameterListener ("midiRootNote", this);
 
     streamManager.setListener (this);
 }
@@ -24,6 +25,7 @@ StreamstrumentProcessor::~StreamstrumentProcessor()
     apvts.removeParameterListener ("pitchShift", this);
     apvts.removeParameterListener ("pitchFine", this);
     apvts.removeParameterListener ("timeStretch", this);
+    apvts.removeParameterListener ("midiRootNote", this);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::createParameterLayout()
@@ -33,7 +35,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::cre
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID ("playbackMode", 1),
         "Playback Mode",
-        juce::StringArray { "Play", "Stop", "MIDI Control" },
+        juce::StringArray { "Play", "Stop", "MIDI" },
         0));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
@@ -69,6 +71,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::cre
             speedRange,
             1.0f));
     }
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID ("midiRootNote", 1),
+        "MIDI Root Note",
+        juce::NormalisableRange<float> (0.0f, 127.0f, 1.0f),
+        60.0f));
 
     return { params.begin(), params.end() };
 }
@@ -121,15 +129,58 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     // Process MIDI for gate control
     auto mode = playbackMode.load();
 
-    if (mode == 2) // MIDI Control
+    if (mode == 2) // MIDI
     {
         for (const auto metadata : midiMessages)
         {
             auto msg = metadata.getMessage();
             if (msg.isNoteOn())
+            {
+                auto note = msg.getNoteNumber();
+
+                // Add to note stack (remove first if re-trigger)
+                for (int i = 0; i < numHeldNotes; ++i)
+                {
+                    if (heldNotes[i] == note)
+                    {
+                        std::memmove (&heldNotes[i], &heldNotes[i + 1],
+                                      sizeof (int) * (size_t) (numHeldNotes - i - 1));
+                        --numHeldNotes;
+                        break;
+                    }
+                }
+                if (numHeldNotes < maxHeldNotes)
+                    heldNotes[numHeldNotes++] = note;
+
+                midiPitchOffset.store (static_cast<float> (note - midiRootNote.load()));
                 midiGateOpen.store (true);
+            }
             else if (msg.isNoteOff())
-                midiGateOpen.store (false);
+            {
+                auto note = msg.getNoteNumber();
+
+                // Remove from note stack
+                for (int i = 0; i < numHeldNotes; ++i)
+                {
+                    if (heldNotes[i] == note)
+                    {
+                        std::memmove (&heldNotes[i], &heldNotes[i + 1],
+                                      sizeof (int) * (size_t) (numHeldNotes - i - 1));
+                        --numHeldNotes;
+                        break;
+                    }
+                }
+
+                if (numHeldNotes > 0)
+                {
+                    auto topNote = heldNotes[numHeldNotes - 1];
+                    midiPitchOffset.store (static_cast<float> (topNote - midiRootNote.load()));
+                }
+                else
+                {
+                    midiGateOpen.store (false);
+                }
+            }
         }
     }
 
@@ -139,7 +190,7 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     {
         case 0: shouldPlay = true; break;                      // Play
         case 1: shouldPlay = false; break;                     // Stop
-        case 2: shouldPlay = midiGateOpen.load(); break;       // MIDI Control
+        case 2: shouldPlay = midiGateOpen.load(); break;       // MIDI
     }
 
     // Gate on stream readiness — keep volume at 0 until audio is actually flowing
@@ -157,6 +208,8 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     else
     {
         auto pitchSemitones = pitchShiftSemitones.load() + pitchFineCents.load();
+        if (mode == 2)
+            pitchSemitones += midiPitchOffset.load();
         auto speedRatio = timeStretchRatio.load();
 
         stretcher->setPitchScale (std::pow (2.0, pitchSemitones / 12.0));
@@ -298,6 +351,8 @@ void StreamstrumentProcessor::setStateInformation (const void* data, int sizeInB
             timeStretchRatio.store (param->load());
             streamManager.setSpeedRatio (static_cast<double> (param->load()));
         }
+        if (auto* param = apvts.getRawParameterValue ("midiRootNote"))
+            midiRootNote.store (static_cast<int> (param->load()));
         if (auto* param = apvts.getRawParameterValue ("streamPreset"))
         {
             currentPresetIndex = static_cast<int> (param->load());
@@ -313,9 +368,14 @@ void StreamstrumentProcessor::parameterChanged (const juce::String& parameterID,
         auto newMode = static_cast<int> (newValue);
         playbackMode.store (newMode);
 
+        // Reset MIDI state when mode changes
+        midiPitchOffset.store (0.0f);
+        numHeldNotes = 0;
+        midiGateOpen.store (false);
+
         if (newMode == 1) // Stop — disconnect the stream
             juce::MessageManager::callAsync ([this] { streamManager.disconnect(); });
-        else // Play or MIDI Control — ensure stream is connected
+        else // Play or MIDI — ensure stream is connected
             juce::MessageManager::callAsync ([this] { connectToCurrentPreset(); });
     }
     else if (parameterID == "volume")
@@ -334,6 +394,10 @@ void StreamstrumentProcessor::parameterChanged (const juce::String& parameterID,
     {
         timeStretchRatio.store (newValue);
         streamManager.setSpeedRatio (static_cast<double> (newValue));
+    }
+    else if (parameterID == "midiRootNote")
+    {
+        midiRootNote.store (static_cast<int> (newValue));
     }
     else if (parameterID == "streamPreset")
     {

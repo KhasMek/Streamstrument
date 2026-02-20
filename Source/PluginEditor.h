@@ -18,6 +18,7 @@ private:
     juce::String getStateString (RadioStreamManager::State state) const;
     void onModeButtonClicked (int mode);
     void updateModeButtons();
+    void updateMidiControlsVisibility();
 
     StreamstrumentProcessor& processorRef;
 
@@ -40,6 +41,7 @@ private:
     juce::Slider pitchSlider;
     juce::Slider pitchFineSlider;
     juce::Slider speedSlider;
+    juce::Slider rootNoteSlider;
     juce::TextButton pitchResetButton, pitchFineResetButton, speedResetButton;
     juce::Label statusLabel;
     juce::Label streamLabel;
@@ -47,6 +49,7 @@ private:
     juce::Label pitchLabel;
     juce::Label pitchFineLabel;
     juce::Label speedLabel;
+    juce::Label rootNoteLabel;
 
     // APVTS attachments
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> streamAttachment;
@@ -54,6 +57,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchFineAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> speedAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> rootNoteAttachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StreamstrumentEditor)
 };
