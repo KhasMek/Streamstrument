@@ -283,12 +283,20 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         }
     };
 
-    // Process UI-triggered loop toggle
+    // Process UI-triggered loop actions
     auto action = pendingLoopAction.exchange (0);
     if (action == 1)
         engageLoopNow();
     else if (action == 2)
         disengageLoopNow();
+    else if (action == 3)
+    {
+        if (loopCapture.loadExternalLoop (loopStagingBuffer, loopStagingLength))
+        {
+            loopActive.store (true);
+            hadUnderrun = true;
+        }
+    }
 
     // Process MIDI CC for loop toggle (all modes, not just MIDI mode)
     {
@@ -664,6 +672,13 @@ int StreamstrumentProcessor::getRetryCount() const
 void StreamstrumentProcessor::requestLoopToggle()
 {
     pendingLoopAction.store (loopActive.load() ? 2 : 1);
+}
+
+void StreamstrumentProcessor::stageLoopForLoad (const juce::AudioBuffer<float>& buffer, int numSamples)
+{
+    loopStagingBuffer.makeCopyOf (buffer);
+    loopStagingLength = numSamples;
+    pendingLoopAction.store (3);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

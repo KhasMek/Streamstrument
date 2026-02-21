@@ -23,6 +23,15 @@ public:
     bool isLoopEngaged() const { return loopEngaged; }
     void disengageLoop();
 
+    // Load external audio into loop buffer with crossfade (called from audio thread)
+    bool loadExternalLoop (const juce::AudioBuffer<float>& source, int numSamples);
+
+    // Getters for save (loop data is immutable while engaged, safe to read from any thread)
+    const juce::AudioBuffer<float>& getLoopBuffer() const { return loopBuffer; }
+    int getLoopLength() const { return loopLength; }
+    double getSampleRate() const { return currentSampleRate; }
+    int getNumChannels() const { return channels; }
+
 private:
     double currentSampleRate = 44100.0;
     int channels = 2;

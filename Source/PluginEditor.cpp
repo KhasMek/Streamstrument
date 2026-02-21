@@ -581,6 +581,10 @@ void StreamstrumentEditor::showLoopSettingsPopup()
         ccMenu.addItem (cc + 3000, "CC " + juce::String (cc), true, cc == currentCC);
     menu.addSubMenu ("MIDI CC: " + juce::String (currentCC), ccMenu);
 
+    menu.addSeparator();
+    menu.addItem (4000, "Save Loop...", processorRef.isLoopActive());
+    menu.addItem (4001, "Load Loop...");
+
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (loopSettingsButton),
         [this] (int result)
         {
@@ -599,6 +603,106 @@ void StreamstrumentEditor::showLoopSettingsPopup()
             {
                 auto* param = processorRef.apvts.getParameter ("loopMidiCC");
                 param->setValueNotifyingHost (param->convertTo0to1 (static_cast<float> (result - 3000)));
+            }
+            else if (result == 4000)
+            {
+                saveLoop();
+            }
+            else if (result == 4001)
+            {
+                loadLoop();
+            }
+        });
+}
+
+void StreamstrumentEditor::saveLoop()
+{
+    fileChooser = std::make_unique<juce::FileChooser> ("Save Loop...", juce::File{}, "*.wav");
+
+    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+        [this] (const juce::FileChooser& fc)
+        {
+            auto file = fc.getResult();
+            if (file == juce::File{})
+                return;
+
+            // Ensure .wav extension
+            if (! file.hasFileExtension ("wav"))
+                file = file.withFileExtension ("wav");
+
+            auto sampleRate = processorRef.getLoopSampleRate();
+            auto numChannels = processorRef.getLoopNumChannels();
+            auto loopLength = processorRef.getLoopLength();
+            auto& loopBuffer = processorRef.getLoopBuffer();
+
+            std::unique_ptr<juce::OutputStream> stream (new juce::FileOutputStream (file));
+            if (auto* fos = dynamic_cast<juce::FileOutputStream*> (stream.get()))
+            {
+                if (! fos->openedOk())
+                    return;
+                fos->setPosition (0);
+                fos->truncate();
+            }
+
+            juce::WavAudioFormat wavFormat;
+            auto options = juce::AudioFormatWriterOptions()
+                               .withSampleRate (sampleRate)
+                               .withNumChannels (numChannels)
+                               .withBitsPerSample (24);
+
+            if (auto writer = wavFormat.createWriterFor (stream, options))
+                writer->writeFromAudioSampleBuffer (loopBuffer, 0, loopLength);
+        });
+}
+
+void StreamstrumentEditor::loadLoop()
+{
+    fileChooser = std::make_unique<juce::FileChooser> ("Load Loop...", juce::File{}, "*.wav;*.aiff;*.flac;*.mp3;*.m4a");
+
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this] (const juce::FileChooser& fc)
+        {
+            auto file = fc.getResult();
+            if (file == juce::File{})
+                return;
+
+            juce::AudioFormatManager formatManager;
+            formatManager.registerBasicFormats();
+
+            std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (file));
+            if (reader == nullptr)
+                return;
+
+            auto fileSamples = static_cast<int> (reader->lengthInSamples);
+            auto fileChannels = static_cast<int> (reader->numChannels);
+            auto fileSampleRate = reader->sampleRate;
+            auto hostSampleRate = processorRef.getSampleRate();
+
+            // Read file into buffer
+            juce::AudioBuffer<float> fileBuffer (fileChannels, fileSamples);
+            reader->read (&fileBuffer, 0, fileSamples, 0, true, true);
+
+            // Resample if needed
+            if (std::abs (fileSampleRate - hostSampleRate) > 1.0)
+            {
+                double ratio = fileSampleRate / hostSampleRate;
+                auto outputLength = static_cast<int> (fileSamples / ratio);
+                juce::AudioBuffer<float> resampledBuffer (fileChannels, outputLength);
+
+                for (int ch = 0; ch < fileChannels; ++ch)
+                {
+                    juce::LagrangeInterpolator interpolator;
+                    interpolator.process (ratio,
+                                          fileBuffer.getReadPointer (ch),
+                                          resampledBuffer.getWritePointer (ch),
+                                          outputLength);
+                }
+
+                processorRef.stageLoopForLoad (resampledBuffer, outputLength);
+            }
+            else
+            {
+                processorRef.stageLoopForLoad (fileBuffer, fileSamples);
             }
         });
 }

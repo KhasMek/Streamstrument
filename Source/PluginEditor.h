@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginProcessor.h"
 
 class StreamstrumentEditor : public juce::AudioProcessorEditor,
@@ -20,6 +21,8 @@ private:
     void updateModeButtons();
     void updateMidiControlsVisibility();
     void showLoopSettingsPopup();
+    void saveLoop();
+    void loadLoop();
 
     StreamstrumentProcessor& processorRef;
 
@@ -66,6 +69,7 @@ private:
     juce::TextButton loopButton;
     juce::TextButton loopSettingsButton;
     juce::Label loopIndicatorLabel;
+    std::unique_ptr<juce::FileChooser> fileChooser;
 
     // APVTS attachments
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> streamAttachment;

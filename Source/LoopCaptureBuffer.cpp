@@ -139,3 +139,44 @@ void LoopCaptureBuffer::disengageLoop()
     loopPlayhead = 0;
     loopLength = 0;
 }
+
+bool LoopCaptureBuffer::loadExternalLoop (const juce::AudioBuffer<float>& source, int numSamples)
+{
+    auto maxSamples = loopBuffer.getNumSamples();
+    auto len = juce::jmin (numSamples, maxSamples);
+
+    if (len < crossfadeSamples * 2)
+        return false;
+
+    auto chans = juce::jmin (channels, source.getNumChannels());
+
+    for (int ch = 0; ch < chans; ++ch)
+        juce::FloatVectorOperations::copy (loopBuffer.getWritePointer (ch, 0),
+                                           source.getReadPointer (ch, 0),
+                                           len);
+
+    // Mono source → duplicate to stereo
+    if (chans == 1 && channels >= 2)
+        juce::FloatVectorOperations::copy (loopBuffer.getWritePointer (1, 0),
+                                           loopBuffer.getReadPointer (0, 0),
+                                           len);
+
+    // Crossfade at loop boundary
+    auto loopChans = juce::jmin (channels, loopBuffer.getNumChannels());
+    for (int ch = 0; ch < loopChans; ++ch)
+    {
+        auto* data = loopBuffer.getWritePointer (ch);
+        for (int i = 0; i < crossfadeSamples; ++i)
+        {
+            auto fadeOut = static_cast<float> (crossfadeSamples - 1 - i) / static_cast<float> (crossfadeSamples - 1);
+            auto fadeIn  = static_cast<float> (i) / static_cast<float> (crossfadeSamples - 1);
+            data[len - crossfadeSamples + i] = data[len - crossfadeSamples + i] * fadeOut
+                                             + data[i] * fadeIn;
+        }
+    }
+
+    loopLength = len;
+    loopPlayhead = 0;
+    loopEngaged = true;
+    return true;
+}

@@ -51,6 +51,13 @@ public:
     bool isLoopActive() const { return loopActive.load(); }
     void requestLoopToggle();
 
+    // Loop save/load support
+    void stageLoopForLoad (const juce::AudioBuffer<float>& buffer, int numSamples);
+    const juce::AudioBuffer<float>& getLoopBuffer() const { return loopCapture.getLoopBuffer(); }
+    int getLoopLength() const { return loopCapture.getLoopLength(); }
+    double getLoopSampleRate() const { return loopCapture.getSampleRate(); }
+    int getLoopNumChannels() const { return loopCapture.getNumChannels(); }
+
 private:
     // APVTS::Listener
     void parameterChanged (const juce::String& parameterID, float newValue) override;
@@ -105,7 +112,9 @@ private:
     std::atomic<int> loopCaptureLength { 10 };
     std::atomic<bool> loopKeepStream { true };
     std::atomic<int> loopMidiCC { 1 };
-    std::atomic<int> pendingLoopAction { 0 };  // 0=none, 1=engage, 2=disengage
+    std::atomic<int> pendingLoopAction { 0 };  // 0=none, 1=engage, 2=disengage, 3=load
+    juce::AudioBuffer<float> loopStagingBuffer;
+    int loopStagingLength = 0;
 
     int currentPresetIndex = 0;
 
