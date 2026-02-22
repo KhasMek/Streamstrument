@@ -99,6 +99,9 @@ private:
         return juce::jmin (basePreBufferSeconds * speed * speed, maxPreBufferSeconds);
     }
 
+    static constexpr double bufferingTimeoutSeconds = 30.0;
+    juce::int64 bufferingStartMs = 0;
+
     static constexpr size_t encodedBufferCapacity = 256 * 1024;  // 256KB
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RadioStreamManager)

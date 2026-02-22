@@ -23,6 +23,8 @@ private:
     void showLoopSettingsPopup();
     void saveLoop();
     void loadLoop();
+    void rebuildStreamSelector();
+    void showAddStreamDialog();
 
     StreamstrumentProcessor& processorRef;
 
@@ -40,6 +42,8 @@ private:
 
     // UI components
     juce::ComboBox streamSelector;
+    juce::TextButton addStreamButton;
+    juce::TextButton removeStreamButton;
     juce::TextButton playButton, stopButton, midiButton;
     juce::Slider volumeSlider;
     juce::Slider pitchSlider;
@@ -72,7 +76,6 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     // APVTS attachments
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> streamAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> volumeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchFineAttachment;

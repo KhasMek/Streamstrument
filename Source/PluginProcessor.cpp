@@ -7,7 +7,6 @@ StreamstrumentProcessor::StreamstrumentProcessor()
       apvts (*this, nullptr, "Parameters", createParameterLayout())
 {
     apvts.addParameterListener ("playbackMode", this);
-    apvts.addParameterListener ("streamPreset", this);
     apvts.addParameterListener ("volume", this);
     apvts.addParameterListener ("pitchShift", this);
     apvts.addParameterListener ("pitchFine", this);
@@ -27,7 +26,6 @@ StreamstrumentProcessor::StreamstrumentProcessor()
 StreamstrumentProcessor::~StreamstrumentProcessor()
 {
     apvts.removeParameterListener ("playbackMode", this);
-    apvts.removeParameterListener ("streamPreset", this);
     apvts.removeParameterListener ("volume", this);
     apvts.removeParameterListener ("pitchShift", this);
     apvts.removeParameterListener ("pitchFine", this);
@@ -50,12 +48,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::cre
         juce::ParameterID ("playbackMode", 1),
         "Playback Mode",
         juce::StringArray { "Play", "Stop", "MIDI" },
-        0));
-
-    params.push_back (std::make_unique<juce::AudioParameterChoice> (
-        juce::ParameterID ("streamPreset", 1),
-        "Stream Preset",
-        getPresetNames(),
         0));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
@@ -509,6 +501,17 @@ void StreamstrumentProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
+
+    xml->setAttribute ("currentPresetIndex", currentPresetIndex);
+
+    auto* customNode = xml->createNewChildElement ("CustomPresets");
+    for (auto& cp : customPresets)
+    {
+        auto* entry = customNode->createNewChildElement ("Preset");
+        entry->setAttribute ("name", cp.name);
+        entry->setAttribute ("url", cp.url);
+    }
+
     copyXmlToBinary (*xml, destData);
 }
 
@@ -517,6 +520,39 @@ void StreamstrumentProcessor::setStateInformation (const void* data, int sizeInB
     std::unique_ptr<juce::XmlElement> xml (getXmlFromBinary (data, sizeInBytes));
     if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
     {
+        // Extract custom data BEFORE passing to APVTS so it doesn't
+        // leak into the state tree and cause duplicate children on re-save.
+        // Use the last non-empty CustomPresets element (the most recently saved)
+        // and remove ALL of them to clean up any stale copies from older saves.
+        customPresets.clear();
+        {
+            juce::XmlElement* lastNonEmpty = nullptr;
+            for (auto* child = xml->getFirstChildElement(); child != nullptr;
+                 child = child->getNextElement())
+            {
+                if (child->hasTagName ("CustomPresets")
+                    && child->getFirstChildElement() != nullptr)
+                    lastNonEmpty = child;
+            }
+
+            if (lastNonEmpty != nullptr)
+            {
+                for (auto* entry : lastNonEmpty->getChildIterator())
+                {
+                    if (entry->hasTagName ("Preset"))
+                        customPresets.push_back ({ entry->getStringAttribute ("name"),
+                                                   entry->getStringAttribute ("url") });
+                }
+            }
+
+            while (auto* node = xml->getChildByName ("CustomPresets"))
+                xml->removeChildElement (node, true);
+        }
+
+        auto savedIndex = xml->getIntAttribute ("currentPresetIndex", 0);
+        xml->removeAttribute ("currentPresetIndex");
+
+        // Now pass clean XML to APVTS
         apvts.replaceState (juce::ValueTree::fromXml (*xml));
 
         // Re-read parameter values after state restore
@@ -549,11 +585,14 @@ void StreamstrumentProcessor::setStateInformation (const void* data, int sizeInB
             loopKeepStream.store (param->load() >= 0.5f);
         if (auto* param = apvts.getRawParameterValue ("loopMidiCC"))
             loopMidiCC.store (static_cast<int> (param->load()));
-        if (auto* param = apvts.getRawParameterValue ("streamPreset"))
-        {
-            currentPresetIndex = static_cast<int> (param->load());
-            juce::MessageManager::callAsync ([this] { connectToCurrentPreset(); });
-        }
+
+        // Apply restored stream selection
+        if (savedIndex >= 0 && savedIndex < getTotalPresetCount())
+            currentPresetIndex = savedIndex;
+        else
+            currentPresetIndex = 0;
+
+        juce::MessageManager::callAsync ([this] { connectToCurrentPreset(); });
     }
 }
 
@@ -623,18 +662,6 @@ void StreamstrumentProcessor::parameterChanged (const juce::String& parameterID,
     {
         loopMidiCC.store (static_cast<int> (newValue));
     }
-    else if (parameterID == "streamPreset")
-    {
-        auto newPreset = static_cast<int> (newValue);
-        if (newPreset != currentPresetIndex && newPreset >= 0 && newPreset < numStreamPresets)
-        {
-            currentPresetIndex = newPreset;
-            juce::MessageManager::callAsync ([this]
-            {
-                connectToCurrentPreset();
-            });
-        }
-    }
 }
 
 void StreamstrumentProcessor::onStateChanged (RadioStreamManager::State /*newState*/)
@@ -647,11 +674,88 @@ void StreamstrumentProcessor::connectToCurrentPreset()
     if (playbackMode.load() == 1) // Stop mode — don't connect
         return;
 
-    if (currentPresetIndex >= 0 && currentPresetIndex < numStreamPresets)
+    auto url = getPresetUrl (currentPresetIndex);
+    if (url.isNotEmpty())
     {
-        streamManager.setStreamUrl (streamPresets[currentPresetIndex].url);
+        streamManager.setStreamUrl (url.toStdString());
         streamManager.connect();
     }
+}
+
+int StreamstrumentProcessor::getTotalPresetCount() const
+{
+    return numStreamPresets + static_cast<int> (customPresets.size());
+}
+
+juce::String StreamstrumentProcessor::getPresetName (int index) const
+{
+    if (index < numStreamPresets)
+        return streamPresets[index].name;
+    auto ci = index - numStreamPresets;
+    if (ci >= 0 && ci < (int) customPresets.size())
+        return customPresets[(size_t) ci].name;
+    return {};
+}
+
+juce::String StreamstrumentProcessor::getPresetUrl (int index) const
+{
+    if (index < numStreamPresets)
+        return streamPresets[index].url;
+    auto ci = index - numStreamPresets;
+    if (ci >= 0 && ci < (int) customPresets.size())
+        return customPresets[(size_t) ci].url;
+    return {};
+}
+
+bool StreamstrumentProcessor::isCustomPreset (int index) const
+{
+    return index >= numStreamPresets;
+}
+
+int StreamstrumentProcessor::getCurrentPresetIndex() const
+{
+    return currentPresetIndex;
+}
+
+void StreamstrumentProcessor::setCurrentPresetIndex (int index)
+{
+    if (index >= 0 && index < getTotalPresetCount() && index != currentPresetIndex)
+    {
+        currentPresetIndex = index;
+        connectToCurrentPreset();
+    }
+}
+
+void StreamstrumentProcessor::addCustomPreset (const juce::String& name, const juce::String& url)
+{
+    customPresets.push_back ({ name, url });
+}
+
+bool StreamstrumentProcessor::removeCustomPreset (int index)
+{
+    if (index < numStreamPresets)
+        return false;
+    auto ci = static_cast<size_t> (index - numStreamPresets);
+    if (ci >= customPresets.size())
+        return false;
+
+    bool wasSelected = (currentPresetIndex == index);
+
+    customPresets.erase (customPresets.begin() + (long) ci);
+    if (wasSelected)
+        currentPresetIndex = 0;
+    else if (currentPresetIndex > index)
+        currentPresetIndex--;
+
+    if (wasSelected)
+        connectToCurrentPreset();
+
+    return true;
+}
+
+const std::vector<CustomPreset>& StreamstrumentProcessor::getCustomPresets() const
+{
+    return customPresets;
 }
 
 RadioStreamManager::State StreamstrumentProcessor::getStreamState() const

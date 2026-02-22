@@ -103,10 +103,30 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     streamLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (streamLabel);
 
-    auto presetNames = getPresetNames();
-    for (int i = 0; i < presetNames.size(); ++i)
-        streamSelector.addItem (presetNames[i], i + 1);  // ComboBox IDs are 1-based
+    rebuildStreamSelector();
+    streamSelector.onChange = [this]
+    {
+        auto selected = streamSelector.getSelectedId() - 1;
+        processorRef.setCurrentPresetIndex (selected);
+    };
     addAndMakeVisible (streamSelector);
+
+    addStreamButton.setButtonText ("+");
+    addStreamButton.onClick = [this] { showAddStreamDialog(); };
+    addAndMakeVisible (addStreamButton);
+
+    removeStreamButton.setButtonText ("-");
+    removeStreamButton.onClick = [this]
+    {
+        auto index = streamSelector.getSelectedId() - 1;
+        if (processorRef.isCustomPreset (index))
+        {
+            processorRef.removeCustomPreset (index);
+            rebuildStreamSelector();
+            streamSelector.setSelectedId (processorRef.getCurrentPresetIndex() + 1, juce::dontSendNotification);
+        }
+    };
+    addAndMakeVisible (removeStreamButton);
 
     // Transport-style mode buttons
     playButton.setComponentID ("play");
@@ -294,9 +314,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     statusLabel.setFont (juce::FontOptions (14.0f));
     addAndMakeVisible (statusLabel);
 
-    // APVTS attachments (must be created AFTER adding items to ComboBoxes)
-    streamAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
-        processorRef.apvts, "streamPreset", streamSelector);
+    // APVTS attachments
     volumeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         processorRef.apvts, "volume", volumeSlider);
     pitchAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
@@ -366,6 +384,10 @@ void StreamstrumentEditor::resized()
     auto streamRow = area.removeFromTop (rowHeight);
     streamLabel.setBounds (streamRow.removeFromLeft (labelWidth));
     streamRow.removeFromLeft (spacing);
+    removeStreamButton.setBounds (streamRow.removeFromRight (28));
+    streamRow.removeFromRight (4);
+    addStreamButton.setBounds (streamRow.removeFromRight (28));
+    streamRow.removeFromRight (4);
     streamSelector.setBounds (streamRow);
 
     area.removeFromTop (spacing);
@@ -496,6 +518,17 @@ void StreamstrumentEditor::timerCallback()
     loopIndicatorLabel.setText (looping ? "LOOPING" : "",
                                 juce::dontSendNotification);
 
+    // Sync stream selector with processor (handles external changes like state restore)
+    auto currentIdx = processorRef.getCurrentPresetIndex();
+    if (streamSelector.getSelectedId() != currentIdx + 1)
+    {
+        if (streamSelector.getNumItems() != processorRef.getTotalPresetCount())
+            rebuildStreamSelector();
+        else
+            streamSelector.setSelectedId (currentIdx + 1, juce::dontSendNotification);
+    }
+    removeStreamButton.setEnabled (processorRef.isCustomPreset (currentIdx));
+
     updateModeButtons();
     updateMidiControlsVisibility();
 
@@ -613,6 +646,104 @@ void StreamstrumentEditor::showLoopSettingsPopup()
                 loadLoop();
             }
         });
+}
+
+void StreamstrumentEditor::rebuildStreamSelector()
+{
+    streamSelector.clear (juce::dontSendNotification);
+    auto total = processorRef.getTotalPresetCount();
+    for (int i = 0; i < total; ++i)
+        streamSelector.addItem (processorRef.getPresetName (i), i + 1);
+    streamSelector.setSelectedId (processorRef.getCurrentPresetIndex() + 1, juce::dontSendNotification);
+}
+
+static juce::String sanitisePresetName (const juce::String& raw)
+{
+    juce::String result;
+    for (int i = 0; i < raw.length() && result.length() < 64; ++i)
+    {
+        auto c = raw[i];
+        if (c < ' ')           continue;  // control characters
+        if (c == '<')          continue;
+        if (c == '>')          continue;
+        if (c == '&')          continue;
+        if (c == '"')          continue;
+        if (c == '\'')         continue;
+        result += c;
+    }
+    return result.trim();
+}
+
+static bool isValidStreamUrl (const juce::String& url)
+{
+    if (! url.startsWithIgnoreCase ("http://")
+        && ! url.startsWithIgnoreCase ("https://"))
+        return false;
+
+    auto afterScheme = url.fromFirstOccurrenceOf ("://", false, true);
+    if (afterScheme.isEmpty())
+        return false;
+
+    // Extract host (up to first / or end)
+    auto host = afterScheme.upToFirstOccurrenceOf ("/", false, false);
+
+    // Strip port if present
+    if (host.contains (":"))
+        host = host.upToFirstOccurrenceOf (":", false, false);
+
+    // Host must contain at least one dot with content on both sides
+    if (! host.contains ("."))
+        return false;
+
+    auto beforeDot = host.upToFirstOccurrenceOf (".", false, false);
+    auto afterDot  = host.fromLastOccurrenceOf (".", false, false);
+    if (beforeDot.isEmpty() || afterDot.isEmpty())
+        return false;
+
+    // No whitespace allowed
+    if (url.containsChar (' ') || url.containsChar ('\t'))
+        return false;
+
+    return true;
+}
+
+void StreamstrumentEditor::showAddStreamDialog()
+{
+    auto* aw = new juce::AlertWindow ("Add Stream", "Enter stream details:", juce::MessageBoxIconType::NoIcon);
+    aw->addTextEditor ("name", "", "Name:");
+    aw->addTextEditor ("url", "https://", "URL:");
+    aw->addButton ("Add", 1);
+    aw->addButton ("Cancel", 0);
+    aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw] (int result)
+    {
+        if (result == 1)
+        {
+            auto name = sanitisePresetName (aw->getTextEditorContents ("name"));
+            auto url  = aw->getTextEditorContents ("url").trim();
+
+            if (name.isEmpty())
+            {
+                juce::AlertWindow::showMessageBoxAsync (
+                    juce::MessageBoxIconType::WarningIcon,
+                    "Invalid Name",
+                    "Please enter a valid stream name.");
+            }
+            else if (! isValidStreamUrl (url))
+            {
+                juce::AlertWindow::showMessageBoxAsync (
+                    juce::MessageBoxIconType::WarningIcon,
+                    "Invalid URL",
+                    "URL must start with http:// or https:// and contain a valid host.");
+            }
+            else
+            {
+                processorRef.addCustomPreset (name, url);
+                rebuildStreamSelector();
+                streamSelector.setSelectedId (processorRef.getTotalPresetCount(), juce::sendNotificationAsync);
+            }
+        }
+        delete aw;
+    }));
 }
 
 void StreamstrumentEditor::saveLoop()

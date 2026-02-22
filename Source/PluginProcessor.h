@@ -51,6 +51,19 @@ public:
     bool isLoopActive() const { return loopActive.load(); }
     void requestLoopToggle();
 
+    // Stream preset queries (thread-safe for message thread use)
+    int getTotalPresetCount() const;
+    juce::String getPresetName (int index) const;
+    juce::String getPresetUrl (int index) const;
+    bool isCustomPreset (int index) const;
+    int getCurrentPresetIndex() const;
+
+    // Stream preset mutations (call from message thread only)
+    void setCurrentPresetIndex (int index);
+    void addCustomPreset (const juce::String& name, const juce::String& url);
+    bool removeCustomPreset (int index);
+    const std::vector<CustomPreset>& getCustomPresets() const;
+
     // Loop save/load support
     void stageLoopForLoad (const juce::AudioBuffer<float>& buffer, int numSamples);
     const juce::AudioBuffer<float>& getLoopBuffer() const { return loopCapture.getLoopBuffer(); }
@@ -117,6 +130,7 @@ private:
     int loopStagingLength = 0;
 
     int currentPresetIndex = 0;
+    std::vector<CustomPreset> customPresets;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StreamstrumentProcessor)
 };

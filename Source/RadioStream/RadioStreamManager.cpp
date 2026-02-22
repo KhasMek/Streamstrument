@@ -123,6 +123,9 @@ void RadioStreamManager::flushAudioBuffer()
 
 void RadioStreamManager::setState (State newState)
 {
+    if (newState == State::Buffering)
+        bufferingStartMs = juce::Time::getMillisecondCounter();
+
     state.store (newState);
     if (listener != nullptr)
         listener->onStateChanged (newState);
@@ -246,5 +249,17 @@ void RadioStreamManager::processEncodedData (const uint8_t* data, int numBytes)
     else if (offset >= encodedBufferFill)
     {
         encodedBufferFill = 0;
+    }
+
+    // Buffering timeout — catches non-MP3 streams and other decode failures
+    // where data flows but the ring buffer never fills
+    if (state.load() == State::Buffering)
+    {
+        auto elapsed = juce::Time::getMillisecondCounter() - bufferingStartMs;
+        if (elapsed > static_cast<juce::int64> (bufferingTimeoutSeconds * 1000.0))
+        {
+            setState (State::Error);
+            juce::MessageManager::callAsync ([this] { transport.disconnect(); });
+        }
     }
 }

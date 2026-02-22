@@ -38,3 +38,9 @@ inline juce::StringArray getPresetNames()
         names.add (preset.name);
     return names;
 }
+
+struct CustomPreset
+{
+    juce::String name;
+    juce::String url;
+};
