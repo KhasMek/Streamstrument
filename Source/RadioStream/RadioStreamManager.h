@@ -2,7 +2,7 @@
 
 #include <juce_events/juce_events.h>
 #include "AudioRingBuffer.h"
-#include "Mp3Decoder.h"
+#include "StreamDecoder.h"
 #include "SampleRateConverter.h"
 #include "NetworkTransport.h"
 
@@ -65,7 +65,8 @@ private:
     void timerCallback() override;
 
     NetworkTransport transport;
-    Mp3Decoder decoder;
+    std::unique_ptr<StreamDecoder> decoder;
+    AudioCodec detectedCodec = AudioCodec::Unknown;
     SampleRateConverter resampler;
     AudioRingBuffer ringBuffer;
 
@@ -102,6 +103,7 @@ private:
     static constexpr double bufferingTimeoutSeconds = 30.0;
     juce::int64 bufferingStartMs = 0;
 
+    static constexpr size_t codecDetectionBytes = 8192;
     static constexpr size_t encodedBufferCapacity = 256 * 1024;  // 256KB
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RadioStreamManager)

@@ -59,6 +59,7 @@ void RadioStreamManager::startConnection()
     streamSampleRate = 0;
     streamChannels = 0;
     decoder.reset();
+    detectedCodec = AudioCodec::Unknown;
     resampler.reset();
     ringBuffer.reset();
 
@@ -178,12 +179,29 @@ void RadioStreamManager::processEncodedData (const uint8_t* data, int numBytes)
     std::memcpy (encodedBuffer.data() + encodedBufferFill, data, bytesToCopy);
     encodedBufferFill += bytesToCopy;
 
-    // Decode as many frames as possible
+    // Phase 1: Codec detection (before any decoding)
+    if (detectedCodec == AudioCodec::Unknown)
+    {
+        detectedCodec = detectCodec (encodedBuffer.data(),
+                                     static_cast<int> (encodedBufferFill));
+
+        if (detectedCodec == AudioCodec::Unknown)
+        {
+            if (encodedBufferFill >= codecDetectionBytes)
+                detectedCodec = AudioCodec::Mp3;  // Fallback
+            else
+                return;  // Wait for more data
+        }
+
+        decoder = createDecoder (detectedCodec);
+    }
+
+    // Phase 2: Decode as many frames as possible
     size_t offset = 0;
     while (offset < encodedBufferFill)
     {
         auto remaining = static_cast<int> (encodedBufferFill - offset);
-        auto frame = decoder.decodeFrame (encodedBuffer.data() + offset, remaining);
+        auto frame = decoder->decodeFrame (encodedBuffer.data() + offset, remaining);
 
         if (frame.bytesConsumed == 0)
             break;  // Need more data
@@ -193,7 +211,6 @@ void RadioStreamManager::processEncodedData (const uint8_t* data, int numBytes)
         if (frame.numSamples == 0)
             continue;  // Skipped frame (ID3 tag, etc.)
 
-        // First successful decode — configure resampler
         if (streamSampleRate == 0 && frame.sampleRate > 0)
         {
             streamSampleRate = frame.sampleRate;
@@ -204,7 +221,7 @@ void RadioStreamManager::processEncodedData (const uint8_t* data, int numBytes)
         }
 
         // Deinterleave
-        decoder.getDecodedAudio (decodedBuffer, frame.numSamples, frame.numChannels);
+        decoder->getDecodedAudio (decodedBuffer, frame.numSamples, frame.numChannels);
 
         // Mono → stereo duplication
         if (frame.numChannels == 1 && decodedBuffer.getNumChannels() < 2)
@@ -251,7 +268,7 @@ void RadioStreamManager::processEncodedData (const uint8_t* data, int numBytes)
         encodedBufferFill = 0;
     }
 
-    // Buffering timeout — catches non-MP3 streams and other decode failures
+    // Buffering timeout — catches unsupported streams and other decode failures
     // where data flows but the ring buffer never fills
     if (state.load() == State::Buffering)
     {

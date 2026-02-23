@@ -21,7 +21,7 @@ void Mp3Decoder::reset()
     mp3dec_init (&decoder);
 }
 
-Mp3Decoder::DecodedFrame Mp3Decoder::decodeFrame (const uint8_t* inputData, int inputSize)
+StreamDecoder::DecodedFrame Mp3Decoder::decodeFrame (const uint8_t* inputData, int inputSize)
 {
     mp3dec_frame_info_t frameInfo {};
     DecodedFrame result;

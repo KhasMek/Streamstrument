@@ -27,7 +27,22 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 
-FetchContent_MakeAvailable(JUCE minimp3 rubberband)
+FetchContent_Declare(
+    faad2
+    GIT_REPOSITORY https://github.com/knik0/faad2.git
+    GIT_TAG master
+    GIT_SHALLOW TRUE
+)
+
+FetchContent_Declare(
+    stb
+    GIT_REPOSITORY https://github.com/nothings/stb.git
+    GIT_TAG master
+    GIT_SHALLOW TRUE
+)
+
+set(FAAD_BUNDLED_MODE ON)
+FetchContent_MakeAvailable(JUCE minimp3 rubberband faad2 stb)
 
 juce_add_plugin(Streamstrument
     COMPANY_NAME "KhasMek"
@@ -49,7 +64,10 @@ target_sources(Streamstrument
         Source/PluginEditor.cpp
         Source/LoopCaptureBuffer.cpp
         Source/RadioStream/AudioRingBuffer.cpp
+        Source/RadioStream/StreamDecoder.cpp
         Source/RadioStream/Mp3Decoder.cpp
+        Source/RadioStream/AacDecoder.cpp
+        Source/RadioStream/OggDecoder.cpp
         Source/RadioStream/SampleRateConverter.cpp
         Source/RadioStream/NetworkTransport.cpp
         Source/RadioStream/RadioStreamManager.cpp
@@ -62,6 +80,8 @@ target_include_directories(Streamstrument
     SYSTEM PRIVATE
         ${minimp3_SOURCE_DIR}
         ${rubberband_SOURCE_DIR}
+        ${faad2_SOURCE_DIR}/include
+        ${stb_SOURCE_DIR}
 )
 
 target_compile_definitions(Streamstrument
@@ -88,6 +108,7 @@ target_link_libraries(Streamstrument
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_dsp
+        faad
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags
