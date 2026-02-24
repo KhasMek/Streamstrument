@@ -132,5 +132,10 @@ private:
     int currentPresetIndex = 0;
     std::vector<CustomPreset> customPresets;
 
+    // Shared persistent storage for custom presets
+    std::unique_ptr<juce::PropertiesFile> getSharedPropertiesFile() const;
+    void loadCustomPresetsFromDisk();
+    void saveCustomPresetsToDisk();
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StreamstrumentProcessor)
 };

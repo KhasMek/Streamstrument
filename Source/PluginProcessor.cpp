@@ -21,6 +21,8 @@ StreamstrumentProcessor::StreamstrumentProcessor()
     apvts.addParameterListener ("loopMidiCC", this);
 
     streamManager.setListener (this);
+
+    loadCustomPresetsFromDisk();
 }
 
 StreamstrumentProcessor::~StreamstrumentProcessor()
@@ -504,14 +506,6 @@ void StreamstrumentProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     xml->setAttribute ("currentPresetIndex", currentPresetIndex);
 
-    auto* customNode = xml->createNewChildElement ("CustomPresets");
-    for (auto& cp : customPresets)
-    {
-        auto* entry = customNode->createNewChildElement ("Preset");
-        entry->setAttribute ("name", cp.name);
-        entry->setAttribute ("url", cp.url);
-    }
-
     copyXmlToBinary (*xml, destData);
 }
 
@@ -520,11 +514,8 @@ void StreamstrumentProcessor::setStateInformation (const void* data, int sizeInB
     std::unique_ptr<juce::XmlElement> xml (getXmlFromBinary (data, sizeInBytes));
     if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
     {
-        // Extract custom data BEFORE passing to APVTS so it doesn't
-        // leak into the state tree and cause duplicate children on re-save.
-        // Use the last non-empty CustomPresets element (the most recently saved)
-        // and remove ALL of them to clean up any stale copies from older saves.
-        customPresets.clear();
+        // Migration: if the binary state contains CustomPresets from an older save,
+        // merge any presets not already in the shared file, then save to disk.
         {
             juce::XmlElement* lastNonEmpty = nullptr;
             for (auto* child = xml->getFirstChildElement(); child != nullptr;
@@ -537,12 +528,32 @@ void StreamstrumentProcessor::setStateInformation (const void* data, int sizeInB
 
             if (lastNonEmpty != nullptr)
             {
+                bool merged = false;
                 for (auto* entry : lastNonEmpty->getChildIterator())
                 {
-                    if (entry->hasTagName ("Preset"))
-                        customPresets.push_back ({ entry->getStringAttribute ("name"),
-                                                   entry->getStringAttribute ("url") });
+                    if (! entry->hasTagName ("Preset"))
+                        continue;
+
+                    auto url = entry->getStringAttribute ("url");
+                    bool alreadyExists = false;
+                    for (auto& cp : customPresets)
+                    {
+                        if (cp.url == url)
+                        {
+                            alreadyExists = true;
+                            break;
+                        }
+                    }
+
+                    if (! alreadyExists)
+                    {
+                        customPresets.push_back ({ entry->getStringAttribute ("name"), url });
+                        merged = true;
+                    }
                 }
+
+                if (merged)
+                    saveCustomPresetsToDisk();
             }
 
             while (auto* node = xml->getChildByName ("CustomPresets"))
@@ -729,6 +740,7 @@ void StreamstrumentProcessor::setCurrentPresetIndex (int index)
 void StreamstrumentProcessor::addCustomPreset (const juce::String& name, const juce::String& url)
 {
     customPresets.push_back ({ name, url });
+    saveCustomPresetsToDisk();
 }
 
 bool StreamstrumentProcessor::removeCustomPreset (int index)
@@ -747,6 +759,8 @@ bool StreamstrumentProcessor::removeCustomPreset (int index)
     else if (currentPresetIndex > index)
         currentPresetIndex--;
 
+    saveCustomPresetsToDisk();
+
     if (wasSelected)
         connectToCurrentPreset();
 
@@ -756,6 +770,49 @@ bool StreamstrumentProcessor::removeCustomPreset (int index)
 const std::vector<CustomPreset>& StreamstrumentProcessor::getCustomPresets() const
 {
     return customPresets;
+}
+
+std::unique_ptr<juce::PropertiesFile> StreamstrumentProcessor::getSharedPropertiesFile() const
+{
+    juce::PropertiesFile::Options options;
+    options.applicationName = "Streamstrument";
+    options.folderName = "KhasMek/Streamstrument";
+    options.filenameSuffix = ".xml";
+    options.osxLibrarySubFolder = "Application Support";
+    return std::make_unique<juce::PropertiesFile> (options);
+}
+
+void StreamstrumentProcessor::loadCustomPresetsFromDisk()
+{
+    customPresets.clear();
+
+    auto props = getSharedPropertiesFile();
+    auto xml = props->getXmlValue ("CustomPresets");
+    if (xml != nullptr)
+    {
+        for (auto* entry : xml->getChildIterator())
+        {
+            if (entry->hasTagName ("Preset"))
+                customPresets.push_back ({ entry->getStringAttribute ("name"),
+                                           entry->getStringAttribute ("url") });
+        }
+    }
+}
+
+void StreamstrumentProcessor::saveCustomPresetsToDisk()
+{
+    auto props = getSharedPropertiesFile();
+
+    juce::XmlElement presetsXml ("CustomPresets");
+    for (auto& cp : customPresets)
+    {
+        auto* entry = presetsXml.createNewChildElement ("Preset");
+        entry->setAttribute ("name", cp.name);
+        entry->setAttribute ("url", cp.url);
+    }
+
+    props->setValue ("CustomPresets", &presetsXml);
+    props->saveIfNeeded();
 }
 
 RadioStreamManager::State StreamstrumentProcessor::getStreamState() const
