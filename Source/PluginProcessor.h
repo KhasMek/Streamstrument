@@ -8,8 +8,7 @@
 #include "StreamPresets.h"
 
 class StreamstrumentProcessor : public juce::AudioProcessor,
-                                 public juce::AudioProcessorValueTreeState::Listener,
-                                 private RadioStreamManager::Listener
+                                 public juce::AudioProcessorValueTreeState::Listener
 {
 public:
     StreamstrumentProcessor();
@@ -74,9 +73,6 @@ public:
 private:
     // APVTS::Listener
     void parameterChanged (const juce::String& parameterID, float newValue) override;
-
-    // RadioStreamManager::Listener
-    void onStateChanged (RadioStreamManager::State newState) override;
 
     void connectToCurrentPreset();
 

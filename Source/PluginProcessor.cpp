@@ -22,8 +22,6 @@ StreamstrumentProcessor::StreamstrumentProcessor()
     apvts.addParameterListener ("streamSelectPC", this);
     apvts.addParameterListener ("streamPrevNextCC", this);
 
-    streamManager.setListener (this);
-
     loadCustomPresetsFromDisk();
 }
 
@@ -742,11 +740,6 @@ void StreamstrumentProcessor::parameterChanged (const juce::String& parameterID,
     {
         streamPrevNextCC.store (static_cast<int> (newValue));
     }
-}
-
-void StreamstrumentProcessor::onStateChanged (RadioStreamManager::State /*newState*/)
-{
-    // Could trigger a repaint or notification here if needed
 }
 
 void StreamstrumentProcessor::connectToCurrentPreset()
