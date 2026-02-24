@@ -596,6 +596,8 @@ void StreamstrumentEditor::showLoopSettingsPopup()
 {
     juce::PopupMenu menu;
 
+    // --- Loop section ---
+
     // Capture Length submenu
     juce::PopupMenu lengthMenu;
     auto currentLength = static_cast<int> (processorRef.apvts.getRawParameterValue ("loopCaptureLength")->load());
@@ -607,16 +609,30 @@ void StreamstrumentEditor::showLoopSettingsPopup()
     auto keepStream = processorRef.apvts.getRawParameterValue ("loopKeepStream")->load() >= 0.5f;
     menu.addItem (2000, "Keep Stream Connected", true, keepStream);
 
-    // MIDI CC submenu
-    juce::PopupMenu ccMenu;
-    auto currentCC = static_cast<int> (processorRef.apvts.getRawParameterValue ("loopMidiCC")->load());
+    // Loop Toggle MIDI CC submenu
+    juce::PopupMenu loopCCMenu;
+    auto currentLoopCC = static_cast<int> (processorRef.apvts.getRawParameterValue ("loopToggleCC")->load());
     for (int cc = 0; cc <= 127; ++cc)
-        ccMenu.addItem (cc + 3000, "CC " + juce::String (cc), true, cc == currentCC);
-    menu.addSubMenu ("MIDI CC: " + juce::String (currentCC), ccMenu);
+        loopCCMenu.addItem (cc + 3000, "CC " + juce::String (cc), true, cc == currentLoopCC);
+    menu.addSubMenu ("Loop Toggle MIDI CC: " + juce::String (currentLoopCC), loopCCMenu);
 
     menu.addSeparator();
     menu.addItem (4000, "Save Loop...", processorRef.isLoopActive());
     menu.addItem (4001, "Load Loop...");
+
+    // --- Stream Control section ---
+    menu.addSeparator();
+
+    // Program Change Stream Select toggle
+    auto pcEnabled = processorRef.apvts.getRawParameterValue ("streamSelectPC")->load() >= 0.5f;
+    menu.addItem (5000, "Program Change Stream Select", true, pcEnabled);
+
+    // Stream Prev/Next MIDI CC submenu
+    juce::PopupMenu prevNextCCMenu;
+    auto currentPrevNextCC = static_cast<int> (processorRef.apvts.getRawParameterValue ("streamPrevNextCC")->load());
+    for (int cc = 0; cc <= 127; ++cc)
+        prevNextCCMenu.addItem (cc + 6000, "CC " + juce::String (cc), true, cc == currentPrevNextCC);
+    menu.addSubMenu ("Stream Prev/Next MIDI CC: " + juce::String (currentPrevNextCC), prevNextCCMenu);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (loopSettingsButton),
         [this] (int result)
@@ -634,7 +650,7 @@ void StreamstrumentEditor::showLoopSettingsPopup()
             }
             else if (result >= 3000 && result < 4000)
             {
-                auto* param = processorRef.apvts.getParameter ("loopMidiCC");
+                auto* param = processorRef.apvts.getParameter ("loopToggleCC");
                 param->setValueNotifyingHost (param->convertTo0to1 (static_cast<float> (result - 3000)));
             }
             else if (result == 4000)
@@ -644,6 +660,17 @@ void StreamstrumentEditor::showLoopSettingsPopup()
             else if (result == 4001)
             {
                 loadLoop();
+            }
+            else if (result == 5000)
+            {
+                auto* param = processorRef.apvts.getParameter ("streamSelectPC");
+                auto current = param->getValue() >= 0.5f;
+                param->setValueNotifyingHost (current ? 0.0f : 1.0f);
+            }
+            else if (result >= 6000 && result < 7000)
+            {
+                auto* param = processorRef.apvts.getParameter ("streamPrevNextCC");
+                param->setValueNotifyingHost (param->convertTo0to1 (static_cast<float> (result - 6000)));
             }
         });
 }

@@ -18,7 +18,9 @@ StreamstrumentProcessor::StreamstrumentProcessor()
     apvts.addParameterListener ("stereoWidth", this);
     apvts.addParameterListener ("loopCaptureLength", this);
     apvts.addParameterListener ("loopKeepStream", this);
-    apvts.addParameterListener ("loopMidiCC", this);
+    apvts.addParameterListener ("loopToggleCC", this);
+    apvts.addParameterListener ("streamSelectPC", this);
+    apvts.addParameterListener ("streamPrevNextCC", this);
 
     streamManager.setListener (this);
 
@@ -39,7 +41,9 @@ StreamstrumentProcessor::~StreamstrumentProcessor()
     apvts.removeParameterListener ("stereoWidth", this);
     apvts.removeParameterListener ("loopCaptureLength", this);
     apvts.removeParameterListener ("loopKeepStream", this);
-    apvts.removeParameterListener ("loopMidiCC", this);
+    apvts.removeParameterListener ("loopToggleCC", this);
+    apvts.removeParameterListener ("streamSelectPC", this);
+    apvts.removeParameterListener ("streamPrevNextCC", this);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::createParameterLayout()
@@ -129,9 +133,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout StreamstrumentProcessor::cre
         true));
 
     params.push_back (std::make_unique<juce::AudioParameterInt> (
-        juce::ParameterID ("loopMidiCC", 1),
-        "Loop MIDI CC",
+        juce::ParameterID ("loopToggleCC", 1),
+        "Loop Toggle MIDI CC",
         0, 127, 1));
+
+    params.push_back (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID ("streamSelectPC", 1),
+        "Program Change Stream Select",
+        true));
+
+    params.push_back (std::make_unique<juce::AudioParameterInt> (
+        juce::ParameterID ("streamPrevNextCC", 1),
+        "Stream Prev/Next MIDI CC",
+        0, 127, 2));
 
     return { params.begin(), params.end() };
 }
@@ -294,7 +308,7 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
     // Process MIDI CC for loop toggle (all modes, not just MIDI mode)
     {
-        auto ccNum = loopMidiCC.load();
+        auto ccNum = loopToggleCC.load();
         for (const auto metadata : midiMessages)
         {
             auto msg = metadata.getMessage();
@@ -304,6 +318,46 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
                     engageLoopNow();
                 else
                     disengageLoopNow();
+            }
+        }
+    }
+
+    // Process MIDI Program Change for stream selection (all modes)
+    if (streamSelectPCEnabled.load())
+    {
+        for (const auto metadata : midiMessages)
+        {
+            auto msg = metadata.getMessage();
+            if (msg.isProgramChange())
+            {
+                auto pc = msg.getProgramChangeNumber();
+                auto total = getTotalPresetCount();
+                if (pc < total)
+                {
+                    auto idx = pc;
+                    juce::MessageManager::callAsync ([this, idx] { setCurrentPresetIndex (idx); });
+                }
+            }
+        }
+    }
+
+    // Process MIDI CC for stream prev/next (all modes)
+    {
+        auto prevNextCC = streamPrevNextCC.load();
+        for (const auto metadata : midiMessages)
+        {
+            auto msg = metadata.getMessage();
+            if (msg.isController() && msg.getControllerNumber() == prevNextCC)
+            {
+                auto current = currentPresetIndex;
+                auto total = getTotalPresetCount();
+                int newIdx;
+                if (msg.getControllerValue() >= 64)
+                    newIdx = (current + 1) % total;  // next, wrap around
+                else
+                    newIdx = (current - 1 + total) % total;  // prev, wrap around
+
+                juce::MessageManager::callAsync ([this, newIdx] { setCurrentPresetIndex (newIdx); });
             }
         }
     }
@@ -594,8 +648,12 @@ void StreamstrumentProcessor::setStateInformation (const void* data, int sizeInB
             loopCaptureLength.store (static_cast<int> (param->load()));
         if (auto* param = apvts.getRawParameterValue ("loopKeepStream"))
             loopKeepStream.store (param->load() >= 0.5f);
-        if (auto* param = apvts.getRawParameterValue ("loopMidiCC"))
-            loopMidiCC.store (static_cast<int> (param->load()));
+        if (auto* param = apvts.getRawParameterValue ("loopToggleCC"))
+            loopToggleCC.store (static_cast<int> (param->load()));
+        if (auto* param = apvts.getRawParameterValue ("streamSelectPC"))
+            streamSelectPCEnabled.store (param->load() >= 0.5f);
+        if (auto* param = apvts.getRawParameterValue ("streamPrevNextCC"))
+            streamPrevNextCC.store (static_cast<int> (param->load()));
 
         // Apply restored stream selection
         if (savedIndex >= 0 && savedIndex < getTotalPresetCount())
@@ -669,9 +727,17 @@ void StreamstrumentProcessor::parameterChanged (const juce::String& parameterID,
     {
         loopKeepStream.store (newValue >= 0.5f);
     }
-    else if (parameterID == "loopMidiCC")
+    else if (parameterID == "loopToggleCC")
     {
-        loopMidiCC.store (static_cast<int> (newValue));
+        loopToggleCC.store (static_cast<int> (newValue));
+    }
+    else if (parameterID == "streamSelectPC")
+    {
+        streamSelectPCEnabled.store (newValue >= 0.5f);
+    }
+    else if (parameterID == "streamPrevNextCC")
+    {
+        streamPrevNextCC.store (static_cast<int> (newValue));
     }
 }
 

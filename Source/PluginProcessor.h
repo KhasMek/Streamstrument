@@ -124,7 +124,9 @@ private:
     std::atomic<bool> loopActive { false };
     std::atomic<int> loopCaptureLength { 10 };
     std::atomic<bool> loopKeepStream { true };
-    std::atomic<int> loopMidiCC { 1 };
+    std::atomic<int> loopToggleCC { 1 };
+    std::atomic<bool> streamSelectPCEnabled { true };
+    std::atomic<int>  streamPrevNextCC { 2 };
     std::atomic<int> pendingLoopAction { 0 };  // 0=none, 1=engage, 2=disengage, 3=load
     juce::AudioBuffer<float> loopStagingBuffer;
     int loopStagingLength = 0;
