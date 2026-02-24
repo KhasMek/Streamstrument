@@ -131,7 +131,7 @@ private:
     juce::AudioBuffer<float> loopStagingBuffer;
     int loopStagingLength = 0;
 
-    int currentPresetIndex = 0;
+    std::atomic<int> currentPresetIndex { 0 };
     std::vector<CustomPreset> customPresets;
 
     // Shared persistent storage for custom presets

@@ -349,7 +349,7 @@ void StreamstrumentProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             auto msg = metadata.getMessage();
             if (msg.isController() && msg.getControllerNumber() == prevNextCC)
             {
-                auto current = currentPresetIndex;
+                auto current = currentPresetIndex.load();
                 auto total = getTotalPresetCount();
                 int newIdx;
                 if (msg.getControllerValue() >= 64)
