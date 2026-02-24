@@ -1,6 +1,44 @@
 #include "PluginEditor.h"
 
 //==============================================================================
+// DarkThemeLookAndFeel
+//==============================================================================
+StreamstrumentEditor::DarkThemeLookAndFeel::DarkThemeLookAndFeel()
+{
+    // Labels
+    setColour (juce::Label::textColourId, juce::Colour (0xffcccccc));
+    setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+
+    // TextButton
+    setColour (juce::TextButton::buttonColourId, juce::Colour (0xff2a2a40));
+    setColour (juce::TextButton::textColourOffId, juce::Colour (0xffcccccc));
+    setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff4ecca3));
+    setColour (juce::TextButton::textColourOnId, juce::Colour (0xff1a1a2e));
+
+    // ComboBox
+    setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff222236));
+    setColour (juce::ComboBox::textColourId, juce::Colour (0xffcccccc));
+    setColour (juce::ComboBox::outlineColourId, juce::Colour (0xff555570));
+    setColour (juce::ComboBox::arrowColourId, juce::Colour (0xffcccccc));
+
+    // PopupMenu
+    setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff222236));
+    setColour (juce::PopupMenu::textColourId, juce::Colour (0xffcccccc));
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colour (0xff4ecca3));
+    setColour (juce::PopupMenu::highlightedTextColourId, juce::Colour (0xff1a1a2e));
+
+    // TextEditor
+    setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff222236));
+    setColour (juce::TextEditor::textColourId, juce::Colour (0xffcccccc));
+    setColour (juce::TextEditor::outlineColourId, juce::Colour (0xff555570));
+
+    // AlertWindow
+    setColour (juce::AlertWindow::backgroundColourId, juce::Colour (0xff1a1a2e));
+    setColour (juce::AlertWindow::textColourId, juce::Colour (0xffcccccc));
+    setColour (juce::AlertWindow::outlineColourId, juce::Colour (0xff555570));
+}
+
+//==============================================================================
 // TransportButtonLookAndFeel
 //==============================================================================
 void StreamstrumentEditor::TransportButtonLookAndFeel::drawButtonBackground (
@@ -138,11 +176,59 @@ void StreamstrumentEditor::ResetButtonLookAndFeel::drawButtonText (
 }
 
 //==============================================================================
+// SliderLookAndFeel
+//==============================================================================
+void StreamstrumentEditor::SliderLookAndFeel::drawLinearSlider (
+    juce::Graphics& g, int x, int y, int width, int height,
+    float sliderPos, float /*minSliderPos*/, float /*maxSliderPos*/,
+    juce::Slider::SliderStyle, juce::Slider&)
+{
+    float padL = 6.0f;
+    float padR = 10.0f;
+    auto trackX = (float) x + padL;
+    auto trackW = (float) width - padL - padR;
+    auto trackY = (float) y + (float) height * 0.5f;
+    float trackHeight = 8.0f;
+    float radius = trackHeight * 0.5f;
+
+    // Background track
+    g.setColour (juce::Colour (0xff2a2a40));
+    g.fillRoundedRectangle (trackX, trackY - radius, trackW, trackHeight, radius);
+
+    // Filled track (clamped to background bounds)
+    auto fillWidth = juce::jmin (sliderPos - trackX, trackW);
+    if (fillWidth > 0.0f)
+    {
+        g.setColour (juce::Colour (0xff4ecca3));
+        g.fillRoundedRectangle (trackX, trackY - radius, fillWidth, trackHeight, radius);
+    }
+}
+
+int StreamstrumentEditor::SliderLookAndFeel::getSliderThumbRadius (juce::Slider&)
+{
+    return 0;
+}
+
+juce::Label* StreamstrumentEditor::SliderLookAndFeel::createSliderTextBox (juce::Slider& slider)
+{
+    auto* label = juce::LookAndFeel_V4::createSliderTextBox (slider);
+    label->setColour (juce::Label::textColourId, juce::Colour (0xffcccccc));
+    label->setColour (juce::Label::backgroundColourId, juce::Colour (0xff222236));
+    label->setColour (juce::Label::outlineColourId, juce::Colour (0xff555570));
+    label->setColour (juce::TextEditor::textColourId, juce::Colour (0xffcccccc));
+    label->setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff222236));
+    label->setColour (juce::TextEditor::outlineColourId, juce::Colour (0xff555570));
+    return label;
+}
+
+//==============================================================================
 // StreamstrumentEditor
 //==============================================================================
 StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     : AudioProcessorEditor (&p), processorRef (p)
 {
+    setLookAndFeel (&darkThemeLF);
+
     // Stream selector
     streamLabel.setText ("Stream:", juce::dontSendNotification);
     streamLabel.setJustificationType (juce::Justification::centredRight);
@@ -199,7 +285,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     addAndMakeVisible (volumeLabel);
 
     volumeSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    volumeSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 50, 20);
+    volumeSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 65, 20);
     volumeSlider.setRange (0.0, 1.0, 0.01);
     addAndMakeVisible (volumeSlider);
 
@@ -209,7 +295,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     addAndMakeVisible (pitchLabel);
 
     pitchSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    pitchSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 55, 20);
+    pitchSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 65, 20);
     pitchSlider.setRange (-72.0, 72.0, 1.0);
     pitchSlider.setTextValueSuffix ("st");
     addAndMakeVisible (pitchSlider);
@@ -228,7 +314,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     addAndMakeVisible (pitchFineLabel);
 
     pitchFineSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    pitchFineSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 55, 20);
+    pitchFineSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 65, 20);
     pitchFineSlider.setRange (-1.0, 1.0, 0.1);
     pitchFineSlider.setTextValueSuffix ("st");
     addAndMakeVisible (pitchFineSlider);
@@ -247,7 +333,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     addAndMakeVisible (speedLabel);
 
     speedSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    speedSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 55, 20);
+    speedSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 65, 20);
     speedSlider.setRange (0.0625, 2.0, 0.001);
     speedSlider.setTextValueSuffix ("x");
     addAndMakeVisible (speedSlider);
@@ -306,7 +392,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     addAndMakeVisible (resoLabel);
 
     resoSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    resoSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 55, 20);
+    resoSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 65, 20);
     resoSlider.setRange (0.0, 1.0, 0.01);
     addAndMakeVisible (resoSlider);
 
@@ -324,7 +410,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     addAndMakeVisible (widthLabel);
 
     widthSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    widthSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 55, 20);
+    widthSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 65, 20);
     widthSlider.setRange (0.0, 2.0, 0.01);
     addAndMakeVisible (widthSlider);
 
@@ -342,7 +428,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     addAndMakeVisible (rootNoteLabel);
 
     rootNoteSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    rootNoteSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 40, 20);
+    rootNoteSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 65, 20);
     rootNoteSlider.setRange (0.0, 127.0, 1.0);
     addAndMakeVisible (rootNoteSlider);
 
@@ -358,6 +444,11 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     statusLabel.setJustificationType (juce::Justification::centredLeft);
     statusLabel.setFont (juce::FontOptions (14.0f));
     addAndMakeVisible (statusLabel);
+
+    // Apply slider LookAndFeel
+    for (auto* s : { &volumeSlider, &pitchSlider, &pitchFineSlider, &speedSlider,
+                     &rootNoteSlider, &hpSlider, &lpSlider, &resoSlider, &widthSlider })
+        s->setLookAndFeel (&sliderLF);
 
     // APVTS attachments
     volumeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
@@ -386,12 +477,16 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
 
 StreamstrumentEditor::~StreamstrumentEditor()
 {
+    setLookAndFeel (nullptr);
     stopTimer();
     for (auto* btn : { &playButton, &stopButton, &loopButton, &loopSettingsButton, &midiButton })
         btn->setLookAndFeel (nullptr);
     for (auto* btn : { &pitchResetButton, &pitchFineResetButton, &speedResetButton,
                        &hpResetButton, &lpResetButton, &resoResetButton, &widthResetButton })
         btn->setLookAndFeel (nullptr);
+    for (auto* s : { &volumeSlider, &pitchSlider, &pitchFineSlider, &speedSlider,
+                     &rootNoteSlider, &hpSlider, &lpSlider, &resoSlider, &widthSlider })
+        s->setLookAndFeel (nullptr);
 }
 
 void StreamstrumentEditor::paint (juce::Graphics& g)
@@ -444,6 +539,7 @@ void StreamstrumentEditor::resized()
     auto volumeRow = area.removeFromTop (rowHeight);
     volumeLabel.setBounds (volumeRow.removeFromLeft (labelWidth));
     volumeRow.removeFromLeft (spacing);
+    volumeRow.removeFromLeft (28); // align with rows that have reset buttons
     volumeSlider.setBounds (volumeRow);
 
     area.removeFromTop (spacing);
@@ -637,7 +733,7 @@ void StreamstrumentEditor::updateMidiControlsVisibility()
     rootNoteLabel.setVisible (isMidi);
     rootNoteSlider.setVisible (isMidi);
 
-    setSize (400, isMidi ? 488 : 452);
+    setSize (440, isMidi ? 488 : 452);
 }
 
 void StreamstrumentEditor::showLoopSettingsPopup()
@@ -785,6 +881,7 @@ static bool isValidStreamUrl (const juce::String& url)
 void StreamstrumentEditor::showAddStreamDialog()
 {
     auto* aw = new juce::AlertWindow ("Add Stream", "Enter stream details:", juce::MessageBoxIconType::NoIcon);
+    aw->setLookAndFeel (&darkThemeLF);
     aw->addTextEditor ("name", "", "Name:");
     aw->addTextEditor ("url", "https://", "URL:");
     aw->addButton ("Add", 1);
@@ -801,14 +898,16 @@ void StreamstrumentEditor::showAddStreamDialog()
                 juce::AlertWindow::showMessageBoxAsync (
                     juce::MessageBoxIconType::WarningIcon,
                     "Invalid Name",
-                    "Please enter a valid stream name.");
+                    "Please enter a valid stream name.",
+                    {}, this);
             }
             else if (! isValidStreamUrl (url))
             {
                 juce::AlertWindow::showMessageBoxAsync (
                     juce::MessageBoxIconType::WarningIcon,
                     "Invalid URL",
-                    "URL must start with http:// or https:// and contain a valid host.");
+                    "URL must start with http:// or https:// and contain a valid host.",
+                    {}, this);
             }
             else
             {

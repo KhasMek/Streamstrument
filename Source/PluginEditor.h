@@ -28,8 +28,17 @@ private:
 
     StreamstrumentProcessor& processorRef;
 
+    // Base dark theme LookAndFeel — sets color IDs for all standard widgets
+    class DarkThemeLookAndFeel : public juce::LookAndFeel_V4
+    {
+    public:
+        DarkThemeLookAndFeel();
+    };
+
+    DarkThemeLookAndFeel darkThemeLF;
+
     // Custom LookAndFeel for transport-style icon buttons
-    class TransportButtonLookAndFeel : public juce::LookAndFeel_V4
+    class TransportButtonLookAndFeel : public DarkThemeLookAndFeel
     {
     public:
         void drawButtonBackground (juce::Graphics&, juce::Button&,
@@ -41,7 +50,7 @@ private:
     TransportButtonLookAndFeel transportLF;
 
     // Custom LookAndFeel for reset buttons (circular arrow icon)
-    class ResetButtonLookAndFeel : public juce::LookAndFeel_V4
+    class ResetButtonLookAndFeel : public DarkThemeLookAndFeel
     {
     public:
         void drawButtonBackground (juce::Graphics&, juce::Button&,
@@ -51,6 +60,19 @@ private:
     };
 
     ResetButtonLookAndFeel resetLF;
+
+    // Custom LookAndFeel for sliders (thumbless dark track with green fill)
+    class SliderLookAndFeel : public DarkThemeLookAndFeel
+    {
+    public:
+        void drawLinearSlider (juce::Graphics&, int x, int y, int width, int height,
+                               float sliderPos, float minSliderPos, float maxSliderPos,
+                               juce::Slider::SliderStyle, juce::Slider&) override;
+        int getSliderThumbRadius (juce::Slider&) override;
+        juce::Label* createSliderTextBox (juce::Slider&) override;
+    };
+
+    SliderLookAndFeel sliderLF;
 
     // UI components
     juce::ComboBox streamSelector;
