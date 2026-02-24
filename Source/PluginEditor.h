@@ -40,6 +40,18 @@ private:
 
     TransportButtonLookAndFeel transportLF;
 
+    // Custom LookAndFeel for reset buttons (circular arrow icon)
+    class ResetButtonLookAndFeel : public juce::LookAndFeel_V4
+    {
+    public:
+        void drawButtonBackground (juce::Graphics&, juce::Button&,
+                                   const juce::Colour&, bool isMouseOver, bool isButtonDown) override;
+        void drawButtonText (juce::Graphics&, juce::TextButton&,
+                             bool isMouseOver, bool isButtonDown) override;
+    };
+
+    ResetButtonLookAndFeel resetLF;
+
     // UI components
     juce::ComboBox streamSelector;
     juce::TextButton addStreamButton;

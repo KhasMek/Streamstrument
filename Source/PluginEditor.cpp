@@ -93,6 +93,51 @@ void StreamstrumentEditor::TransportButtonLookAndFeel::drawButtonText (
 }
 
 //==============================================================================
+// ResetButtonLookAndFeel
+//==============================================================================
+void StreamstrumentEditor::ResetButtonLookAndFeel::drawButtonBackground (
+    juce::Graphics& g, juce::Button& button,
+    const juce::Colour&, bool isMouseOver, bool isButtonDown)
+{
+    auto bounds = button.getLocalBounds().toFloat().reduced (1.0f);
+
+    if (isButtonDown)
+        g.setColour (juce::Colour (0xff555570));
+    else if (isMouseOver)
+        g.setColour (juce::Colour (0xff3a3a50));
+    else
+        g.setColour (juce::Colour (0xff2a2a40));
+
+    g.fillRoundedRectangle (bounds, 4.0f);
+    g.setColour (juce::Colour (0xff555570));
+    g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
+}
+
+void StreamstrumentEditor::ResetButtonLookAndFeel::drawButtonText (
+    juce::Graphics& g, juce::TextButton& button,
+    bool /*isMouseOver*/, bool /*isButtonDown*/)
+{
+    // Circular arrow (reset) icon — SVG path from a standard CCW reset arrow
+    static const juce::Path icon = juce::Drawable::parseSVGPath (
+        "M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z");
+
+    auto bounds = button.getLocalBounds().toFloat().reduced (5.0f);
+    auto iconBounds = icon.getBounds();
+
+    // Scale to fit the button, preserving aspect ratio
+    float scale = juce::jmin (bounds.getWidth()  / iconBounds.getWidth(),
+                              bounds.getHeight() / iconBounds.getHeight());
+
+    auto transform = juce::AffineTransform::translation (-iconBounds.getCentreX(),
+                                                         -iconBounds.getCentreY())
+                         .scaled (scale)
+                         .translated (bounds.getCentreX(), bounds.getCentreY());
+
+    g.setColour (juce::Colour (0xffcccccc));
+    g.fillPath (icon, transform);
+}
+
+//==============================================================================
 // StreamstrumentEditor
 //==============================================================================
 StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
@@ -169,7 +214,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     pitchSlider.setTextValueSuffix ("st");
     addAndMakeVisible (pitchSlider);
 
-    pitchResetButton.setButtonText ("R");
+    pitchResetButton.setLookAndFeel (&resetLF);
     pitchResetButton.onClick = [this]
     {
         auto* param = processorRef.apvts.getParameter ("pitchShift");
@@ -188,7 +233,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     pitchFineSlider.setTextValueSuffix ("st");
     addAndMakeVisible (pitchFineSlider);
 
-    pitchFineResetButton.setButtonText ("R");
+    pitchFineResetButton.setLookAndFeel (&resetLF);
     pitchFineResetButton.onClick = [this]
     {
         auto* param = processorRef.apvts.getParameter ("pitchFine");
@@ -207,7 +252,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     speedSlider.setTextValueSuffix ("x");
     addAndMakeVisible (speedSlider);
 
-    speedResetButton.setButtonText ("R");
+    speedResetButton.setLookAndFeel (&resetLF);
     speedResetButton.onClick = [this]
     {
         auto* param = processorRef.apvts.getParameter ("timeStretch");
@@ -227,7 +272,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     hpSlider.setSkewFactorFromMidPoint (1000.0);
     addAndMakeVisible (hpSlider);
 
-    hpResetButton.setButtonText ("R");
+    hpResetButton.setLookAndFeel (&resetLF);
     hpResetButton.onClick = [this]
     {
         auto* param = processorRef.apvts.getParameter ("hpCutoff");
@@ -247,7 +292,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     lpSlider.setSkewFactorFromMidPoint (1000.0);
     addAndMakeVisible (lpSlider);
 
-    lpResetButton.setButtonText ("R");
+    lpResetButton.setLookAndFeel (&resetLF);
     lpResetButton.onClick = [this]
     {
         auto* param = processorRef.apvts.getParameter ("lpCutoff");
@@ -265,7 +310,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     resoSlider.setRange (0.0, 1.0, 0.01);
     addAndMakeVisible (resoSlider);
 
-    resoResetButton.setButtonText ("R");
+    resoResetButton.setLookAndFeel (&resetLF);
     resoResetButton.onClick = [this]
     {
         auto* param = processorRef.apvts.getParameter ("filterResonance");
@@ -283,7 +328,7 @@ StreamstrumentEditor::StreamstrumentEditor (StreamstrumentProcessor& p)
     widthSlider.setRange (0.0, 2.0, 0.01);
     addAndMakeVisible (widthSlider);
 
-    widthResetButton.setButtonText ("R");
+    widthResetButton.setLookAndFeel (&resetLF);
     widthResetButton.onClick = [this]
     {
         auto* param = processorRef.apvts.getParameter ("stereoWidth");
@@ -343,6 +388,9 @@ StreamstrumentEditor::~StreamstrumentEditor()
 {
     stopTimer();
     for (auto* btn : { &playButton, &stopButton, &loopButton, &loopSettingsButton, &midiButton })
+        btn->setLookAndFeel (nullptr);
+    for (auto* btn : { &pitchResetButton, &pitchFineResetButton, &speedResetButton,
+                       &hpResetButton, &lpResetButton, &resoResetButton, &widthResetButton })
         btn->setLookAndFeel (nullptr);
 }
 
