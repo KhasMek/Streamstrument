@@ -129,7 +129,7 @@ private:
     std::atomic<int>  streamPrevNextCC { 2 };
     std::atomic<int> pendingLoopAction { 0 };  // 0=none, 1=engage, 2=disengage, 3=load
     juce::AudioBuffer<float> loopStagingBuffer;
-    int loopStagingLength = 0;
+    std::atomic<int> loopStagingLength { 0 };
 
     std::atomic<int> currentPresetIndex { 0 };
     std::vector<CustomPreset> customPresets;
