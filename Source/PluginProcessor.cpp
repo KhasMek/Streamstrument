@@ -607,7 +607,10 @@ void StreamstrumentProcessor::setStateInformation (const void* data, int sizeInB
                 }
 
                 if (merged)
+                {
+                    cachedTotalPresetCount.store (numStreamPresets + static_cast<int> (customPresets.size()));
                     saveCustomPresetsToDisk();
+                }
             }
 
             while (auto* node = xml->getChildByName ("CustomPresets"))
@@ -761,7 +764,7 @@ void StreamstrumentProcessor::connectToCurrentPreset()
 
 int StreamstrumentProcessor::getTotalPresetCount() const
 {
-    return numStreamPresets + static_cast<int> (customPresets.size());
+    return cachedTotalPresetCount.load();
 }
 
 juce::String StreamstrumentProcessor::getPresetName (int index) const
@@ -806,6 +809,7 @@ void StreamstrumentProcessor::setCurrentPresetIndex (int index)
 void StreamstrumentProcessor::addCustomPreset (const juce::String& name, const juce::String& url)
 {
     customPresets.push_back ({ name, url });
+    cachedTotalPresetCount.store (numStreamPresets + static_cast<int> (customPresets.size()));
     saveCustomPresetsToDisk();
 }
 
@@ -820,6 +824,7 @@ bool StreamstrumentProcessor::removeCustomPreset (int index)
     bool wasSelected = (currentPresetIndex == index);
 
     customPresets.erase (customPresets.begin() + (long) ci);
+    cachedTotalPresetCount.store (numStreamPresets + static_cast<int> (customPresets.size()));
     if (wasSelected)
         currentPresetIndex = 0;
     else if (currentPresetIndex > index)
@@ -863,6 +868,7 @@ void StreamstrumentProcessor::loadCustomPresetsFromDisk()
                                            entry->getStringAttribute ("url") });
         }
     }
+    cachedTotalPresetCount.store (numStreamPresets + static_cast<int> (customPresets.size()));
 }
 
 void StreamstrumentProcessor::saveCustomPresetsToDisk()

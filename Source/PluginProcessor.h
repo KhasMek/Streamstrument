@@ -133,6 +133,7 @@ private:
 
     std::atomic<int> currentPresetIndex { 0 };
     std::vector<CustomPreset> customPresets;
+    std::atomic<int> cachedTotalPresetCount { numStreamPresets };
 
     // Shared persistent storage for custom presets
     std::unique_ptr<juce::PropertiesFile> getSharedPropertiesFile() const;
