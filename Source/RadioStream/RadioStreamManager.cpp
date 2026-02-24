@@ -96,6 +96,7 @@ void RadioStreamManager::prepareToPlay (double sampleRate, int samplesPerBlock)
     auto ringBufferSize = static_cast<int> (hostSampleRate * 10.0);
     ringBuffer.setSize (2, ringBufferSize);
 
+    decodedBuffer.setSize (2, 4096);
     resampledBuffer.setSize (2, 8192);
 }
 
