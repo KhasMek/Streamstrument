@@ -1,0 +1,198 @@
+name: Create Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g., v1.0.0)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  release_macos:
+    name: Build macOS
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Organize Artifacts
+        run: |
+          mkdir -p artifacts
+
+          echo "Looking for built plugins..."
+          # Copy Component (AU)
+          find build -name "Streamstrument.component" -type d -exec cp -R {} artifacts/ \;
+          # Copy VST3
+          find build -name "Streamstrument.vst3" -type d -exec cp -R {} artifacts/ \;
+          # Copy Standalone App
+          find build -name "Streamstrument.app" -type d -exec cp -R {} artifacts/ \;
+
+          echo "Artifacts gathered:"
+          ls -R artifacts
+
+      - name: Zip Artifacts
+        run: |
+          cd artifacts
+          zip -r ../Streamstrument-macOS.zip .
+          cd ..
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Streamstrument-macOS
+          path: Streamstrument-macOS.zip
+
+  release_windows:
+    name: Build Windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Organize Artifacts
+        run: |
+          mkdir artifacts
+
+          echo "Looking for built plugins..."
+
+          # Copy VST3
+          Get-ChildItem -Path build -Recurse -Filter "Streamstrument.vst3" -Directory | ForEach-Object {
+            Write-Host "Found VST3: $($_.FullName)"
+            Copy-Item -Path $_.FullName -Destination "artifacts/" -Recurse -Force
+          }
+
+          # Copy Standalone
+          Get-ChildItem -Path build -Recurse -Filter "Streamstrument.exe" | ForEach-Object {
+            Write-Host "Found Standalone: $($_.FullName)"
+            Copy-Item -Path $_.FullName -Destination "artifacts/" -Force
+          }
+
+          echo "Artifacts gathered:"
+          Get-ChildItem -Recurse artifacts
+
+      - name: Zip Artifacts
+        run: |
+          Compress-Archive -Path artifacts/* -DestinationPath Streamstrument-Windows.zip
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Streamstrument-Windows
+          path: Streamstrument-Windows.zip
+
+  release_linux:
+    name: Build Linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxinerama-dev libxext-dev libfreetype6-dev libwebkit2gtk-4.1-dev libglu1-mesa-dev libxcursor-dev libxrandr-dev
+
+      - name: Configure CMake
+        run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Organize Artifacts
+        run: |
+          mkdir artifacts
+
+          echo "Looking for built plugins..."
+          # Copy VST3
+          find build -name "Streamstrument.vst3" -type d -exec cp -R {} artifacts/ \;
+
+          # Copy Standalone
+          find build -type f -executable -name "Streamstrument" -exec cp {} artifacts/ \;
+
+          echo "Artifacts gathered:"
+          ls -R artifacts
+
+      - name: Zip Artifacts
+        run: |
+          cd artifacts
+          zip -r ../Streamstrument-Linux.zip .
+          cd ..
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Streamstrument-Linux
+          path: Streamstrument-Linux.zip
+
+  publish:
+    name: Publish Release
+    needs: [release_macos, release_windows, release_linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Display Downloaded Artifacts
+        run: ls -R dist
+
+      - name: Generate Release Notes
+        run: |
+          cat > RELEASE_NOTES.md << 'EOF'
+          # Streamstrument ${{ inputs.version }}
+
+          ## Downloads
+
+          - **macOS (Apple Silicon)**: `Streamstrument-macOS.zip`
+          - **Windows**: `Streamstrument-Windows.zip`
+          - **Linux**: `Streamstrument-Linux.zip`
+
+          ## Installation
+
+          ### macOS
+          1. Unzip `Streamstrument-macOS.zip`
+          2. Copy `Streamstrument.component` to `/Library/Audio/Plug-Ins/Components` or `~/Library/Audio/Plug-Ins/Components`
+          3. Copy `Streamstrument.vst3` to `/Library/Audio/Plug-Ins/VST3` or `~/Library/Audio/Plug-Ins/VST3`
+
+          ### Windows
+          1. Unzip `Streamstrument-Windows.zip`
+          2. Copy `Streamstrument.vst3` to `C:\Program Files\Common Files\VST3`
+
+          ### Linux
+          1. Unzip `Streamstrument-Linux.zip`
+          2. Copy `Streamstrument.vst3` to `~/.vst3` or `/usr/lib/vst3`
+
+          See commit history for details.
+          EOF
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ inputs.version }}
+          files: dist/**/*.zip
+          body_path: RELEASE_NOTES.md
+          prerelease: ${{ inputs.prerelease }}
+          draft: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
