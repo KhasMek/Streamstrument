@@ -3,6 +3,7 @@ project(Streamstrument VERSION 0.1.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 include(FetchContent)
 
@@ -101,6 +102,10 @@ if (APPLE)
     target_compile_definitions(Streamstrument PRIVATE HAVE_VDSP)
 else()
     target_compile_definitions(Streamstrument PRIVATE USE_BUILTIN_FFT)
+endif()
+
+if (WIN32)
+    target_compile_definitions(Streamstrument PRIVATE NOMINMAX)
 endif()
 
 target_link_libraries(Streamstrument
